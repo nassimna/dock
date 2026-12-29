@@ -3,9 +3,9 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Text } from "@/components/ui/text";
 import { ItemRow } from "@/features/items/ui/item-row";
-import { useDock, useCommand } from "@/lib/use-dock";
-import { compileFilter } from "@dock/core/tasks";
-import type { Item, Workspace } from "@dock/contracts";
+import { useRivnote, useCommand } from "@/lib/use-rivnote";
+import { compileFilter } from "@rivnote/core/tasks";
+import type { Item, Workspace } from "@rivnote/contracts";
 import { useMutation } from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
 import dayjs from "dayjs";
@@ -23,7 +23,7 @@ type WorkspaceEntry =
 
 export function WorkspaceScreen() {
   const { t } = useTranslation();
-  const query = useDock(),
+  const query = useRivnote(),
     command = useCommand();
   const [view, setView] = useState("projects");
   const [name, setName] = useState(""),

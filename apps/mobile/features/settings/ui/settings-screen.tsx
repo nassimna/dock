@@ -3,9 +3,9 @@ import { router, useFocusEffect } from "expo-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { useDock, useCommand } from "@/lib/use-dock";
-import { appBrand, type Settings } from "@dock/contracts";
-import { colorPresets } from "@dock/core/theme";
+import { useRivnote, useCommand } from "@/lib/use-rivnote";
+import { appBrand, type Settings } from "@rivnote/contracts";
+import { colorPresets } from "@rivnote/core/theme";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { setLanguage } from "@/lib/i18n";
@@ -22,7 +22,7 @@ export function SettingsScreen() {
   const [customColors, setCustomColors] = useState(false);
   const { t, i18n } = useTranslation();
   const theme = useTheme();
-  const settings = useDock().data?.settings;
+  const settings = useRivnote().data?.settings;
   const command = useCommand();
   const sync = syncStatus();
   useFocusEffect(useCallback(() => {
@@ -47,7 +47,7 @@ export function SettingsScreen() {
           {section === "root" && <Text variant="muted">{t("preferences.subtitle")}</Text>}
         </View>
         {section === "root" && <>
-          <SettingsRow icon="person-circle-outline" title={sync.connected ? sync.email : t("account.title")} description={t(sync.connected ? "preferences.accountHint" : "account.syncHint")} onPress={() => router.push("/sync")} />
+          <SettingsRow icon="person-circle-outline" title={sync.accountDeleted ? t("account.local") : sync.connected ? sync.email : t("account.title")} description={t(sync.accountDeleted ? "account.deleted" : sync.connected ? "preferences.accountHint" : "account.syncHint")} onPress={() => router.push("/sync")} />
           <View className="rounded-md border border-border bg-card">
             <SettingsRow icon="color-palette-outline" title={t("settings.appearance")} description={t("preferences.appearanceHint")} onPress={() => setSection("appearance")} />
             <SettingsRow icon="globe-outline" title={t("settings.language")} description={t(i18n.language === "ar" ? "settings.arabic" : "settings.english")} onPress={() => setSection("language")} />

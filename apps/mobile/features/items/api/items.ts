@@ -1,5 +1,5 @@
-import { parseTaskText } from "@dock/core/tasks";
-import { itemInputSchema, type Item, type ItemInput } from "@dock/contracts";
+import { parseTaskText } from "@rivnote/core/tasks";
+import { itemInputSchema, type Item, type ItemInput } from "@rivnote/contracts";
 import { getDatabase, getSnapshot } from "../../../lib/database.ts";
 import { execute } from "../../../lib/actions.ts";
 

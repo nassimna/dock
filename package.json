@@ -1,6 +1,6 @@
 {
-  "name": "dock",
-  "version": "0.3.8",
+  "name": "rivnote",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.34.5",
@@ -9,23 +9,24 @@
   },
   "scripts": {
     "dev": "node scripts/run-desktop.mjs dev",
-    "dev:mobile": "pnpm --filter @dock/mobile dev",
-    "typecheck:mobile": "pnpm --filter @dock/mobile typecheck",
-    "test:mobile": "pnpm --filter @dock/mobile test",
+    "dev:mobile": "pnpm --filter @rivnote/mobile dev",
+    "typecheck:mobile": "pnpm --filter @rivnote/mobile typecheck",
+    "test:mobile": "pnpm --filter @rivnote/mobile test",
     "start": "node scripts/run-desktop.mjs start",
-    "build": "pnpm --filter @dock/desktop build",
+    "build": "pnpm --filter @rivnote/desktop build",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs",
     "test:desktop": "node scripts/verify-desktop.mjs",
-    "dock": "node apps/cli/src/index.mjs",
-    "package:mac": "pnpm build && pnpm --filter @dock/desktop package:mac",
-    "package:linux": "pnpm build && pnpm --filter @dock/desktop package:linux"
+    "rivnote": "node apps/cli/src/index.mjs",
+    "package:mac": "node scripts/package-mac.mjs",
+    "package:linux": "pnpm build && pnpm --filter @rivnote/desktop package:linux"
   },
   "devDependencies": {
     "typescript": "6.0.3",
     "@types/node": "24.12.4",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
-    "@playwright/test": "1.61.1"
+    "@playwright/test": "1.61.1",
+    "yaml": "2.9.1"
   }
 }

@@ -1,6 +1,5 @@
 appId: dev.dock.desktop
 productName: Rivnote
-executableName: dock
 directories:
   output: release
 files:

@@ -1,4 +1,4 @@
-import { projectSchema, type Project, type Workspace } from "@dock/contracts";
+import { projectSchema, type Project, type Workspace } from "@rivnote/contracts";
 import { getDatabase } from "@/lib/database";
 import { execute } from "@/lib/actions";
 

@@ -8,14 +8,14 @@ import {
   existsSync,
 } from "node:fs";
 import { join } from "node:path";
-import { settingsSchema, updateStateSchema, type Snapshot } from "@dock/contracts";
+import { settingsSchema, updateStateSchema, type Snapshot } from "@rivnote/contracts";
 import { startLocalApi } from "./local-api.ts";
 
 test("local commands require the profile token and reject browser origins and malformed writes", async () => {
-  const parent = process.env.DOCK_TEST_ROOT;
+  const parent = process.env.RIVNOTE_TEST_ROOT;
   assert.ok(
     parent,
-    "DOCK_TEST_ROOT must point to task-owned disk-backed storage",
+    "RIVNOTE_TEST_ROOT must point to task-owned disk-backed storage",
   );
   const directory = mkdtempSync(join(parent, "local-api-"));
   let calls = 0;
@@ -30,10 +30,10 @@ test("local commands require the profile token and reject browser origins and ma
     sync: { connected: false, endpoint: "", email: "", phase: "disconnected", pending: 0, conflicts: 0, lastSyncedAt: null, error: "" },
     update: updateStateSchema.parse({ status: "unavailable" }),
     system: {
-      name: "Dock",
+      name: "Rivnote",
       platform: process.platform,
       version: "0.1.0",
-      dataPath: join(directory, "dock.sqlite"),
+      dataPath: join(directory, "rivnote.sqlite"),
       shortcutRegistered: true,
       topmostSupported: true,
       trayAvailable: false,

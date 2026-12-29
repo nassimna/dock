@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { parseCommand, type Command, type Snapshot } from "@dock/contracts";
+import { parseCommand, type Command, type Snapshot } from "@rivnote/contracts";
 
 export async function startLocalApi(
   directory: string,

@@ -29,12 +29,8 @@ async function prepareApp() {
   await initializeSync();
   await reconcileReminders().catch(() => {});
   const backups = await listBackups();
-  if (
-    !backups.some((name) =>
-      name.startsWith(`dock-${dayjs().format("YYYY-MM-DD")}`),
-    )
-  )
-    await createBackup();
+  const today = dayjs().format("YYYY-MM-DD");
+  if (!backups.some(name => name.includes(today))) await createBackup();
 }
 
 function AppShell() {

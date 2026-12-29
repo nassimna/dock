@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { appBrand, commandSchema, type ItemInput } from "@dock/contracts";
-import { DockDatabase, openLocalDatabase } from "./database.ts";
+import { appBrand, commandSchema, desktopDraftSchema, type ItemInput } from "@rivnote/contracts";
+import { RivnoteDatabase, openLocalDatabase, profileDirectory } from "./database.ts";
 
 function save(
-  database: DockDatabase,
+  database: RivnoteDatabase,
   item: ItemInput,
   now = new Date("2026-10-08T12:00:00Z"),
 ) {
@@ -19,14 +20,14 @@ function save(
 }
 
 test("tasks, notes, preferences, and linked content survive reopening the SQLite file", () => {
-  const parent = process.env.DOCK_TEST_ROOT;
+  const parent = process.env.RIVNOTE_TEST_ROOT;
   assert.ok(
     parent,
-    "DOCK_TEST_ROOT must point to task-owned disk-backed storage",
+    "RIVNOTE_TEST_ROOT must point to task-owned disk-backed storage",
   );
   const directory = mkdtempSync(join(parent, "persistence-"));
-  const filename = join(directory, "dock.sqlite");
-  let database = new DockDatabase(filename);
+  const filename = join(directory, appBrand.databaseFilename);
+  let database = new RivnoteDatabase(filename);
   try {
     assert.equal(database.snapshot().settings.density, "compact");
     assert.equal(database.snapshot().settings.noteFont, "system");
@@ -73,7 +74,7 @@ test("tasks, notes, preferences, and linked content survive reopening the SQLite
       },
     });
     database.close();
-    database = new DockDatabase(filename);
+    database = new RivnoteDatabase(filename);
     const restored = database.snapshot();
     assert.equal(restored.items.length, 2);
     assert.equal(
@@ -104,7 +105,7 @@ test("tasks, notes, preferences, and linked content survive reopening the SQLite
 });
 
 test("stale updates fail without losing content, and deletion can be undone", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   try {
     const original = save(database, {
       kind: "note",
@@ -137,7 +138,7 @@ test("stale updates fail without losing content, and deletion can be undone", ()
 });
 
 test("completing a recurring task creates one future occurrence, including after reopening", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const now = new Date("2026-10-08T12:00:00Z");
   try {
     const item = save(
@@ -168,7 +169,7 @@ test("completing a recurring task creates one future occurrence, including after
 });
 
 test("invalid note links and recurrence fail before data can change", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   try {
     const task = save(database, { kind: "task", title: "Existing task" })
       .items[0]!;
@@ -195,19 +196,44 @@ test("invalid note links and recurrence fail before data can change", () => {
   }
 });
 
+test("new profiles use Rivnote while upgrades reopen notes and links in place", () => {
+  assert.ok(process.env.RIVNOTE_TEST_ROOT);
+  const root = mkdtempSync(join(process.env.RIVNOTE_TEST_ROOT, "profiles-"));
+  const branded = join(root, "Rivnote");
+  const previous = join(root, "Dock");
+  try {
+    assert.equal(profileDirectory(root), branded);
+    mkdirSync(previous);
+    const legacy = new RivnoteDatabase(join(previous, "dock.sqlite"));
+    const note = save(legacy, { kind: "note", title: "Conference", body: "Include Arabic · تجربة" }).items[0]!;
+    save(legacy, { kind: "task", title: "Prepare slides", linkedNoteId: note.id });
+    legacy.close();
+    const reopened = openLocalDatabase(profileDirectory(root));
+    try {
+      assert.equal(reopened.snapshot().items.find(item => item.id === note.id)?.body, note.body);
+      assert.equal(reopened.snapshot().items.find(item => item.kind === "task")?.linkedNoteId, note.id);
+      assert.equal(profileDirectory(root), previous);
+    } finally { reopened.close(); }
+    mkdirSync(branded);
+    openLocalDatabase(branded).close();
+    assert.equal(profileDirectory(root), branded);
+  } finally { rmSync(root, { recursive: true }); }
+});
+
 test("branded database startup recovers legacy WAL data and preserves pending sync state", () => {
-  assert.ok(process.env.DOCK_TEST_ROOT);
-  const directory = mkdtempSync(join(process.env.DOCK_TEST_ROOT, "database-name-"));
+  assert.ok(process.env.RIVNOTE_TEST_ROOT);
+  const directory = mkdtempSync(join(process.env.RIVNOTE_TEST_ROOT, "database-name-"));
   const oldPath = join(directory, "dock.sqlite");
   const newPath = join(directory, appBrand.databaseFilename);
   const fixture = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", `
-    import { DockDatabase } from ${JSON.stringify(new URL("./database.ts", import.meta.url).href)};
-    import { DatabaseSync } from 'node:sqlite';
+    import { RivnoteDatabase } from ${JSON.stringify(new URL("./database.ts", import.meta.url).href)};
+    import { randomUUID } from "node:crypto";
+import { DatabaseSync } from 'node:sqlite';
     import { commandSchema } from ${JSON.stringify(new URL("../../../../packages/contracts/src/index.ts", import.meta.url).href)};
     import { writeFileSync } from 'node:fs';
     import { join } from 'node:path';
     const directory = process.argv[1];
-    const database = new DockDatabase(join(directory, 'dock.sqlite'));
+    const database = new RivnoteDatabase(join(directory, 'dock.sqlite'));
     database.execute(commandSchema.parse({ type: 'item.save', item: { kind: 'note', title: 'Offline note', body: 'Recent WAL content' } }));
     database.execute({ type: 'settings.save', settings: { ...database.snapshot().settings, density: 'comfortable' } });
     database.bindSyncAccount('https://rivnote-sync.najjarnassim1995.workers.dev', '00000000-0000-4000-8000-000000000001');
@@ -215,7 +241,7 @@ test("branded database startup recovers legacy WAL data and preserves pending sy
     writeFileSync(join(directory, 'before.json'), JSON.stringify({ items: database.snapshot().items, settings: database.snapshot().settings, pending: database.pendingChanges(), account: database.syncAccount() }));
     process.kill(process.pid, 'SIGKILL');
   `, directory], { encoding: "utf8" });
-  let database: DockDatabase | undefined;
+  let database: RivnoteDatabase | undefined;
   try {
     assert.equal(fixture.signal, "SIGKILL", fixture.stderr);
     assert.ok(statSync(oldPath + "-wal").size > 0);
@@ -236,24 +262,24 @@ test("branded database startup recovers legacy WAL data and preserves pending sy
 });
 
 test("branded database startup keeps an existing branded database and leaves legacy data intact", () => {
-  assert.ok(process.env.DOCK_TEST_ROOT);
-  const directory = mkdtempSync(join(process.env.DOCK_TEST_ROOT, "database-existing-"));
+  assert.ok(process.env.RIVNOTE_TEST_ROOT);
+  const directory = mkdtempSync(join(process.env.RIVNOTE_TEST_ROOT, "database-existing-"));
   let database = openLocalDatabase(directory);
   try {
     save(database, { kind: "note", title: "Current Rivnote data" });
     database.close();
-    const legacy = new DockDatabase(join(directory, "dock.sqlite"));
+    const legacy = new RivnoteDatabase(join(directory, "dock.sqlite"));
     try { save(legacy, { kind: "note", title: "Separate legacy data" }); } finally { legacy.close(); }
     database = openLocalDatabase(directory);
     assert.equal(database.snapshot().items[0]!.title, "Current Rivnote data");
-    const preserved = new DockDatabase(join(directory, "dock.sqlite"));
+    const preserved = new RivnoteDatabase(join(directory, "dock.sqlite"));
     try { assert.equal(preserved.snapshot().items[0]!.title, "Separate legacy data"); } finally { preserved.close(); }
   } finally { database.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("branded database startup refuses a busy legacy checkpoint without creating a replacement", () => {
-  assert.ok(process.env.DOCK_TEST_ROOT);
-  const directory = mkdtempSync(join(process.env.DOCK_TEST_ROOT, "database-busy-"));
+  assert.ok(process.env.RIVNOTE_TEST_ROOT);
+  const directory = mkdtempSync(join(process.env.RIVNOTE_TEST_ROOT, "database-busy-"));
   const path = join(directory, "dock.sqlite");
   const writer = new DatabaseSync(path);
   let reader: DatabaseSync | undefined;
@@ -266,4 +292,81 @@ test("branded database startup refuses a busy legacy checkpoint without creating
     assert.equal(existsSync(join(directory, appBrand.databaseFilename)), false);
     assert.equal(writer.prepare("SELECT COUNT(*) AS count FROM fixture").get()!.count, 2);
   } finally { reader?.close(); writer.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("drafts survive reopening, stay out of sync and backups, and clear only on matching commits", () => {
+  assert.ok(process.env.RIVNOTE_TEST_ROOT);
+  const directory = mkdtempSync(join(process.env.RIVNOTE_TEST_ROOT, "drafts-"));
+  const filename = join(directory, appBrand.databaseFilename);
+  let db = new RivnoteDatabase(filename);
+  try {
+    const draft = desktopDraftSchema.parse({
+      kind: "capture", token: randomUUID(), text: "متابعة العميل", mode: "task", priority: 2,
+      projectId: null, space: "Inbox", scheduled: "", manual: ["priority"], ignored: [],
+      showOptions: false, showSchedule: false,
+    });
+    const main = { ...draft, token: randomUUID(), text: "Inbox draft" };
+    db.writeDraft("main", main);
+    db.writeDraft("capture", draft);
+    db.close();
+    db = new RivnoteDatabase(filename);
+    assert.deepEqual(db.readDrafts("capture"), [draft]);
+    assert.deepEqual(db.readDrafts("main"), [main]);
+    assert.deepEqual(db.readDrafts("mini"), []);
+    assert.deepEqual(db.pendingChanges(), []);
+    assert.doesNotMatch(JSON.stringify(db.backup()), /متابعة العميل|Inbox draft/);
+    assert.doesNotMatch(JSON.stringify(db.snapshot()), /متابعة العميل|Inbox draft/);
+
+    const command = commandSchema.parse({ type: "item.save", item: { kind: "task", title: "Committed" } });
+    assert.equal(command.type, "item.save");
+    assert.throws(() => db.execute(command, new Date(), () => {
+      db.discardDraft("capture", draft.token);
+      throw new Error("Interrupted save");
+    }), /Interrupted save/);
+    assert.deepEqual(db.readDrafts("capture"), [draft]);
+    assert.deepEqual(db.snapshot().items, []);
+    assert.deepEqual(db.pendingChanges(), []);
+
+    const newer = { ...draft, token: randomUUID(), text: "Newest draft" };
+    db.writeDraft("capture", newer);
+    db.execute(command, new Date(), () => db.discardDraft("capture", draft.token));
+    assert.deepEqual(db.readDrafts("capture"), [newer]);
+    db.discardDraft("main", newer.token);
+    assert.deepEqual(db.readDrafts("capture"), [newer]);
+    db.execute(command, new Date(), () => db.discardDraft("capture", newer.token));
+    assert.deepEqual(db.readDrafts("capture"), []);
+    assert.deepEqual(db.readDrafts("main"), [main]);
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("a pending subtask commits with its parent and permanent deletion clears its draft", () => {
+  const db = new RivnoteDatabase(":memory:");
+  try {
+    const cmd = commandSchema.parse({ type: "item.save", item: { kind: "task", title: "Parent" }, subtaskTitle: "تفصيل" });
+    assert.equal(cmd.type, "item.save");
+    const { items } = db.execute(cmd);
+    const parent = items.find(item => item.title === "Parent")!;
+    assert.equal(items.length, 2);
+    assert.equal(items.find(item => item.title === "تفصيل")!.task.parentId, parent.id);
+    const invalid = commandSchema.parse({ type: "item.save", item: { kind: "note", title: "Not a parent" }, subtaskTitle: "Child" });
+    assert.equal(invalid.type, "item.save");
+    assert.throws(() => db.execute(invalid), /parent task/);
+    assert.equal(db.snapshot().items.length, 2);
+    const note = save(db, { kind: "note", title: "Review", body: "Old" }).items.find(i => i.kind === "note")!;
+    const draft = desktopDraftSchema.parse({
+      kind: "note", token: randomUUID(), itemId: note.id, revision: note.revision, space: note.space,
+      title: "", body: "Unfinished", tags: [], noteStyle: {},
+    });
+    db.writeDraft("main", draft);
+    db.execute({ type: "item.delete", id: note.id });
+    assert.deepEqual(db.readDrafts("main"), []);
+    db.execute({ type: "item.restore", id: note.id });
+    assert.deepEqual(db.readDrafts("main"), [draft]);
+    db.execute({ type: "item.delete", id: note.id });
+    db.execute({ type: "item.purge", id: note.id });
+    assert.deepEqual(db.readDrafts("main"), []);
+  } finally { db.close(); }
 });

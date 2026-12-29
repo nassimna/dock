@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import type { Command, Item, Snapshot } from "@dock/contracts";
+import type { Command, Item, Snapshot } from "@rivnote/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -150,6 +150,7 @@ export function ConflictMergeEditor({
           <Suspense fallback={<p role="status">Opening editor…</p>}>
             <NoteEditor
               value={draft.result.body}
+              title={draft.result.title}
               label="Merged note body"
               onChange={(body) => onChange({ ...draft.result, body })}
               notes={notes}

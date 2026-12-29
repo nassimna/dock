@@ -3,9 +3,9 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Text } from "@/components/ui/text";
 import { ItemRow } from "@/features/items/ui/item-row";
-import { useDock, useCommand } from "@/lib/use-dock";
+import { useRivnote, useCommand } from "@/lib/use-rivnote";
 import { syncFeature, syncFeatures, syncStatus } from "@/lib/sync";
-import { type Project } from "@dock/contracts";
+import { type Project } from "@rivnote/contracts";
 import { useMutation } from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
@@ -18,7 +18,7 @@ import { removeProject, saveProject } from "../api/workspace";
 
 function ProjectPage({ initial }: { initial?: Project }) {
   const { t } = useTranslation();
-  const snapshot = useDock().data!;
+  const snapshot = useRivnote().data!;
   const command = useCommand();
   const [expected, setExpected] = useState(initial);
   const [draft, setDraft] = useState<Project>(
@@ -380,7 +380,10 @@ function ProjectPage({ initial }: { initial?: Project }) {
             />
           )}
           <View className="gap-2 border-t border-border px-5 py-3">
-            {shared ? (
+            {syncStatus().connected && !syncFeatures().emailVerified ? (
+              <Button variant="outline" label={t(syncFeatures().emailVerified === false ? "account.verify" : "account.title")}
+                onPress={() => router.push("/sync")} />
+            ) : shared ? (
               <>
                 <Text variant="label">
                   {t("production.members")}:{" "}
@@ -464,7 +467,7 @@ function ProjectPage({ initial }: { initial?: Project }) {
 
 export function ProjectScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const query = useDock();
+  const query = useRivnote();
   const { t } = useTranslation();
   if (!query.data)
     return (

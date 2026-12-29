@@ -9,8 +9,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { CalendarPlus, CalendarDays, CalendarOff, ChevronLeft, CornerDownRight, FileText, FolderInput, Link2, MoreHorizontal, Pencil, Repeat2, Trash2, Flag, MessageSquare, GitBranch, X } from "lucide-react";
-import { localDate, type Item, type Snapshot } from "@dock/contracts";
-import { recurrenceLabel } from "./lib/tasks";
+import { localDate, type Item, type Snapshot } from "@rivnote/contracts";
+import { recurrenceLabel, searchText } from "./lib/tasks";
 
 export function todaySchedule(): string {
   const date = new Date();
@@ -42,16 +42,14 @@ function taskDateFormatters() {
   return labelFormatters;
 }
 
-export function dueLabel(item: Item): string {
+export function dueLabel(item: Item, todayView = false): string {
   if (!item.scheduledAt) return "No date";
   const date = new Date(item.scheduledAt);
   const today = localDate();
   const day = localDate(date);
-  const label =
-    day === today
-      ? "Today"
-      : taskDateFormatters().date.format(date);
-  return `${day < today && !item.done ? "Overdue · " : ""}${label} · ${taskDateFormatters().time.format(date)}`;
+  const label = day === today ? todayView ? "" : "Today" : taskDateFormatters().date.format(date);
+  const time = date.getHours() === 23 && date.getMinutes() === 59 ? "" : taskDateFormatters().time.format(date);
+  return [day < today && !item.done ? "Overdue" : "", label, time].filter(Boolean).join(" · ");
 }
 
 export const TaskRow = memo(function TaskRow({
@@ -68,6 +66,8 @@ export const TaskRow = memo(function TaskRow({
   selected,
   onSelect,
   nested,
+  listView,
+  active,
 }: {
   item: Item;
   snapshot: Snapshot;
@@ -88,13 +88,17 @@ export const TaskRow = memo(function TaskRow({
   onSelect?: () => void;
   /** Shown under its parent, so the parent title is omitted. */
   nested?: boolean;
+  listView?: "today" | "project";
+  active: boolean;
 }) {
+  const due = item.scheduledAt && !item.done ? dueLabel(item, listView === "today") : "";
   const done = completion ? !item.done : item.done;
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionView, setActionView] = useState<"actions" | "date" | "project">("actions");
   const [contextPoint, setContextPoint] = useState<{ x: number; y: number } | null>(null);
   const [scheduled, setScheduled] = useState(() => new Date(item.scheduledAt ?? todaySchedule()));
   const [priorityOpen, setPriorityOpen] = useState(false);
+  const project = listView !== "project" && snapshot.workspace.projects.find(project => project.id === item.task.projectId);
   const shared = snapshot.syncFeatures.projects.some(project => project.id === item.task.projectId);
   function schedule(value: string | null) {
     onChange(item, { scheduledAt: value, recurrence: value ? item.recurrence : "none" },
@@ -110,7 +114,7 @@ export const TaskRow = memo(function TaskRow({
     setActionsOpen(false);
   }
   return (
-    <div className={cn("task-row", `priority-${item.task.priority}`, done && "completed", selected && "selected", nested && "subtask", completion === "complete" && "task-completing")}
+    <div className={cn("task-row", `priority-${item.task.priority}`, done && "completed", (active || selected) && "selected", nested && "subtask", completion === "complete" && "task-completing")}
       data-task-id={item.id}
       aria-busy={completion === "saving"}
       onContextMenu={event => {
@@ -130,18 +134,17 @@ export const TaskRow = memo(function TaskRow({
         onCheckedChange={() => onToggle(item)}
       />
       <Button variant="ghost" className="task-open" disabled={!!completion} onClick={() => onOpen(item)}>
-        <span className="task-title">{item.title}</span>
+        <span className="task-title" dir="auto">{item.title}</span>
         <span className="task-meta">
-          <span>{snapshot.workspace.projects.find(project => project.id === item.task.projectId)?.name ?? "No project"}</span>
+          {project && <span><i className="project-dot" style={{ backgroundColor: project.color }} />{project.name}</span>}
           {parent && <span className="task-parent"><CornerDownRight size="0.75rem" />{parent.title}</span>}
-          {item.task.priority < 4 && <span className="priority-text"><Flag size="0.6875rem" />P{item.task.priority}</span>}
-          {item.tags.map(tag => <span className="task-label" key={tag}>@{tag}</span>)}
+          {item.tags.map(tag => <span className="task-label" dir="auto" key={tag}>@{tag}</span>)}
           {children.length > 0 && <span><GitBranch size="0.75rem" />{children.filter(child => child.done).length}/{children.length}</span>}
           {item.task.comments.length > 0 && <span><MessageSquare size="0.75rem" />{item.task.comments.length}</span>}
           {item.task.deadline && <span className={localDate(new Date(item.task.deadline)) < localDate() && !item.done ? 'overdue' : ''}>Deadline {taskDateFormatters().date.format(new Date(item.task.deadline))}</span>}
           {item.task.assignee && <span>{item.task.assignee}</span>}
           {item.done && item.completedAt && <span>Completed {new Date(item.completedAt).toLocaleDateString()}</span>}
-          {item.scheduledAt && (
+          {due && item.scheduledAt && (
             <span
               className={
                 new Date(item.scheduledAt).getTime() < Date.now() && !item.done
@@ -149,7 +152,7 @@ export const TaskRow = memo(function TaskRow({
                   : ""
               }
             >
-              {dueLabel(item)}
+              <CalendarDays size="0.75rem" />{due}
             </span>
           )}
           {item.recurrence !== "none" && (
@@ -161,7 +164,7 @@ export const TaskRow = memo(function TaskRow({
           {note && (
             <>
               <Link2 size="0.75rem" />
-              <span>{note.title}</span>
+              <span dir="auto">{note.title}</span>
             </>
           )}
         </span>
@@ -190,7 +193,7 @@ export const TaskRow = memo(function TaskRow({
             className={`task-priority-button priority-${item.task.priority}`}
             disabled={!!completion}
             aria-label={`Set priority for ${item.title} (P${item.task.priority})`}>
-            <Flag size="1rem" />
+            <Flag size="1rem" fill={item.task.priority < 4 ? "currentColor" : "none"} />
           </ActionButton>
         </PopoverTrigger>
         <PopoverContent className="task-priority-menu" align="end" aria-label={`Priority for ${item.title}`}>
@@ -300,13 +303,25 @@ export const TaskRow = memo(function TaskRow({
   );
 });
 
-export function LabelPicker({ value, suggestions, onChange }: {
+export const NotePreview = memo(function NotePreview({ note }: { note: Pick<Item, "title" | "body" | "updatedAt"> }) {
+  const preview = note.body.slice(0, 600)
+    .replace(/<[^>]*>/g, " ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^\s*(?:#{1,6}|[-*>]|\d+\.)\s+/gm, "").replace(/[*_`~]+/g, "").replace(/\s+/g, " ").trim();
+  const date = new Date(note.updatedAt);
+  return <span className="note-preview">
+    <span className="note-date"><FileText />{date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+    <strong dir="auto">{note.title}</strong>
+    {preview && <span className="note-excerpt" dir="auto">{preview}</span>}
+  </span>;
+});
+
+export function LabelPicker({ value, suggestions, onChange, text, setText }: {
   value: string[]; suggestions: string[]; onChange: (labels: string[]) => void;
+  text: string; setText: (text: string) => void;
 }) {
-  const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
-  const query = text.trim().replace(/^@/, "").toLowerCase();
-  const matches = [...new Set(suggestions)].filter(label => !value.includes(label) && label.toLowerCase().includes(query)).slice(0, 6);
+  const query = searchText(text.trim().replace(/^@/, ""));
+  const matches = [...new Set(suggestions)].filter(label => !value.includes(label) && searchText(label).includes(query)).slice(0, 6);
   function add(label: string) {
     const clean = label.trim().replace(/^@/, "");
     if (clean && !value.includes(clean)) onChange([...value, clean]);
@@ -318,13 +333,14 @@ export function LabelPicker({ value, suggestions, onChange }: {
         {value.map(label => <span className="label-chip" key={label}>@{label}
           <button type="button" aria-label={`Remove label ${label}`} onClick={() => onChange(value.filter(tag => tag !== label))}><X size="0.75rem" /></button>
         </span>)}
-        <input aria-label="Add label" value={text} maxLength={40} placeholder={value.length ? "" : "Add labels…"}
+        <input dir="auto" aria-label="Add label" value={text} maxLength={40} placeholder={value.length ? "" : "Add labels…"}
           onFocus={() => setOpen(true)}
           onChange={event => { setText(event.target.value.replaceAll(",", "")); setOpen(true); }}
           onKeyDown={event => {
-            if ((event.key === "Enter" || event.key === ",") && query) {
+            if (event.nativeEvent.isComposing) return;
+            if ((event.key === "Enter" || event.key === "," || event.key === "،") && query) {
               event.preventDefault();
-              add(matches.find(label => label.toLowerCase() === query) ?? text);
+              add(matches.find(label => searchText(label) === query) ?? text);
             } else if (event.key === "Backspace" && !text && value.length) onChange(value.slice(0, -1));
           }} />
       </div>
@@ -339,7 +355,7 @@ export function LabelPicker({ value, suggestions, onChange }: {
 export function RecognizedTokens({ tokens, onKeep }: { tokens: string[]; onKeep: (token: string) => void }) {
   if (!tokens.length) return null;
   return (
-    <div className="recognized-tokens" role="status" aria-label="Recognized details">
+    <div className="recognized-tokens" dir="auto" role="status" aria-label="Recognized details">
       {tokens.map((token, index) => <span className="recognized-token" key={index}>{token}
         <button type="button" aria-label={`Keep “${token}” as text`} title="Keep as text" onClick={() => onKeep(token)}><X size="0.75rem" /></button>
       </span>)}

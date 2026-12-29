@@ -3,7 +3,7 @@ import {
   localDate,
   type Item,
   type Workspace,
-} from "@dock/contracts";
+} from "@rivnote/contracts";
 import { todoistRows } from "./csv.ts";
 
 export function todoistBackup(

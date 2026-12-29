@@ -1,12 +1,11 @@
-import { todoistBackup } from "@dock/core/import";
+import { todoistBackup } from "@rivnote/core/import";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
-import { itemInputSchema, localDate, type LocalServicesState } from "@dock/contracts";
-import type { DockDatabase } from "./database.ts";
+import { backupName, newestBackupFirst, itemInputSchema, localDate, type LocalServicesState } from "@rivnote/contracts";
+import type { RivnoteDatabase } from "./database.ts";
 import { ReminderJournal } from "./reminders.ts";
 
-const backupName = /^dock-[\dT-]+\.json$/;
 const attachmentExtensions = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pptx"]);
 
 export class LocalServices {
@@ -15,9 +14,9 @@ export class LocalServices {
   private readonly attachmentsDirectory: string;
   private message = "";
   private backupDay = "";
-  private readonly database: DockDatabase;
+  private readonly database: RivnoteDatabase;
 
-  constructor(directory: string, database: DockDatabase) {
+  constructor(directory: string, database: RivnoteDatabase) {
     this.database = database;
     this.backupsDirectory = join(directory, "backups");
     this.attachmentsDirectory = join(directory, "attachments");
@@ -31,7 +30,7 @@ export class LocalServices {
       backups: readdirSync(this.backupsDirectory).filter(name => backupName.test(name)).map(name => {
         const file = statSync(join(this.backupsDirectory, name));
         return { name, createdAt: file.mtime.toISOString(), size: file.size };
-      }).sort((a, b) => b.name.localeCompare(a.name)),
+      }).sort((a, b) => newestBackupFirst(a.name, b.name)),
       reminderLog: this.reminders.entries(),
       message: this.message,
     };
@@ -54,7 +53,7 @@ export class LocalServices {
   }
 
   createBackup(now = new Date()): void {
-    const name = `dock-${now.toISOString().replace(/[:.Z]/g, "-")}.json`;
+    const name = `rivnote-${now.toISOString().replace(/[:.Z]/g, "-")}.json`;
     const filename = join(this.backupsDirectory, name);
     writeFileSync(`${filename}.tmp`, JSON.stringify(this.database.backup(), null, 2), { mode: 0o600 });
     renameSync(`${filename}.tmp`, filename);
@@ -120,4 +119,4 @@ export class LocalServices {
   }
 }
 
-export { todoistRows } from "@dock/core/csv";
+export { todoistRows } from "@rivnote/core/csv";

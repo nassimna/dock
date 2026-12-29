@@ -228,7 +228,7 @@ export const settingsSchema = z.object({
   miniPinned: z.boolean().default(true),
   launchAtLogin: z.boolean().default(false),
   openMiniAtStartup: z.boolean().default(false),
-  floatingAtStartup: z.boolean().default(true),
+  floatingAtStartup: z.boolean().default(false),
   floating: floatingStyleSchema.default(() => floatingStyleSchema.parse({})),
   rememberLastView: z.boolean().default(false),
   automaticUpdates: z.boolean().default(true),
@@ -236,6 +236,9 @@ export const settingsSchema = z.object({
   quietStart: clockSchema.default("22:00"),
   quietEnd: clockSchema.default("07:00"),
 });
+
+export const purgedAt = "1970-01-01T00:00:00.000Z";
+export const trashRetentionMs = 30 * 86_400_000;
 
 export const syncTokenSchema = z.string().regex(/^[0-9a-f-]{36}\.[0-9a-f]{64}$/)
   .refine((token) => z.uuid().safeParse(token.split(".")[0]).success);
@@ -305,10 +308,11 @@ export const syncPullResultSchema = z.object({
   hasMore: z.boolean(),
 });
 export const syncStatusSchema = z.object({
+  accountDeleted: z.boolean().optional(),
   connected: z.boolean(),
   endpoint: z.string(),
   email: z.string(),
-  phase: z.enum(["disconnected", "pending", "syncing", "synced", "offline", "error"]),
+  phase: z.enum(["disconnected", "pending", "syncing", "synced", "offline", "expired", "error"]),
   pending: z.number().int().nonnegative(),
   conflicts: z.number().int().nonnegative(),
   lastSyncedAt: z.iso.datetime().nullable(),
@@ -362,7 +366,7 @@ export const commandSchema = z.discriminatedUnion("type", [
     if (command.choice === "merge" && !command.merged)
       context.addIssue({ code: "custom", path: ["merged"], message: "Add a merged result before resolving." });
   }),
-  z.object({ type: z.literal("item.save"), item: itemInputSchema }),
+  z.object({ type: z.literal("item.save"), item: itemInputSchema, subtaskTitle: z.string().trim().min(1).max(500).optional() }),
   z.object({ type: z.literal("item.reorder"), projectId: z.uuid(), sectionId: z.uuid().nullable(),
     ids: z.array(z.uuid()).min(1).max(10000).refine(ids => new Set(ids).size === ids.length, "Each task may appear only once."),
     expectedRevisions: z.record(z.string(), z.number().int().positive()),
@@ -402,6 +406,7 @@ export const commandSchema = z.discriminatedUnion("type", [
       "maximize",
       "close",
       "quit",
+      "show-database",
       "export",
       "test-notification",
     ]),
@@ -458,9 +463,38 @@ export function parseCommand(input: unknown): Command {
   return result.data;
 }
 
+// Drafts are local to a desktop window. Incomplete fields need to survive validation errors.
+const draftFields = { token: z.uuid(), space: spaceSchema };
+const taskEntryFields = { scheduled: z.string(), manual: z.array(z.string()), ignored: z.array(z.string()) };
+export const desktopDraftSchema = z.discriminatedUnion("kind", [
+  z.object({
+    ...draftFields, ...taskEntryFields, kind: z.literal("capture"), mode: z.enum(["task", "note"]),
+    text: z.string(), priority: taskPropertiesSchema.shape.priority.unwrap(), projectId: z.uuid().nullable(),
+    showOptions: z.boolean(), showSchedule: z.boolean(),
+  }),
+  z.object({
+    ...draftFields, ...taskEntryFields, kind: z.literal("task"),
+    itemId: z.uuid().nullable(), revision: z.number().int().positive().optional(),
+    title: z.string(), body: z.string(), recurrence: recurrenceSchema, noteId: z.string(),
+    task: taskPropertiesSchema.extend({
+      durationMinutes: z.number(), assignee: z.string(),
+      repeat: taskPropertiesSchema.shape.repeat.unwrap().extend({ interval: z.number() }),
+    }),
+    tags: z.array(z.string()), label: z.string().default(""), reminder: z.string(), childTitle: z.string(), comment: z.string(),
+  }),
+  z.object({
+    ...draftFields, kind: z.literal("note"), itemId: z.uuid(), revision: z.number().int().positive(),
+    title: z.string(), body: z.string(), tags: z.array(z.string()), noteStyle: noteStyleSchema,
+  }),
+]);
+export type DesktopDraft = z.infer<typeof desktopDraftSchema>;
+
 export interface DesktopBridge {
+  readDrafts(): Promise<DesktopDraft[]>;
+  writeDraft(draft: DesktopDraft): Promise<void>;
+  discardDraft(token: string): Promise<void>;
   setCaptureVisible(visible: boolean): Promise<void>;
-  dispatch(command: Command): Promise<Snapshot>;
+  dispatch(command: Command, draftToken?: string): Promise<Snapshot>;
   moveFloating(x: number, y: number): void;
   onChanged(listener: (snapshot: Snapshot) => void): () => void;
   onCapture(listener: () => void): () => void;

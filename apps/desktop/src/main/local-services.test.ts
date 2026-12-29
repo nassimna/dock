@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { itemInputSchema } from "@dock/contracts";
-import { DockDatabase } from "./database.ts";
+import { commandSchema, itemInputSchema } from "@rivnote/contracts";
+import { RivnoteDatabase } from "./database.ts";
 import { LocalServices, todoistRows } from "./local-services.ts";
 
 test("local backups recover missing tasks and CSV imports hierarchy and priorities without overwriting current tasks", () => {
   mkdirSync(resolve(".validation"), { recursive: true });
   const directory = mkdtempSync(resolve(".validation", "services-test-"));
-  const database = new DockDatabase(join(directory, "dock.sqlite"));
+  const database = new RivnoteDatabase(join(directory, "rivnote.sqlite"));
   try {
     const services = new LocalServices(directory, database);
     const original = database.execute({ type: "item.save", item: itemInputSchema.parse({ kind: "task", title: "Keep my changes" }) }).items[0]!;
     const now = new Date("2026-10-25T12:00:00Z");
-    const blocked = join(directory, "backups", `dock-${now.toISOString().replace(/[:.Z]/g, "-")}.json.tmp`);
+    const blocked = join(directory, "backups", `rivnote-${now.toISOString().replace(/[:.Z]/g, "-")}.json.tmp`);
     mkdirSync(blocked);
     services.ensureDailyBackup(now);
     assert.match(services.state().message, /Automatic backup failed/);
@@ -36,13 +36,34 @@ test("local backups recover missing tasks and CSV imports hierarchy and prioriti
     const count = snapshot.items.length;
     assert.throws(() => services.importTodoist("TYPE,CONTENT,DATE\ntask,Invalid,every someday", "Bad"), /unsupported/);
     assert.equal(database.snapshot().items.length, count);
-    assert.throws(() => services.restore("../dock.sqlite"), /Choose a Rivnote backup/);
+    assert.throws(() => services.restore("../rivnote.sqlite"), /Choose a Rivnote backup/);
+  } finally { database.close(); rmSync(directory, { recursive: true }); }
+});
+
+test("older backups remain restorable and retention follows dates across the rename", () => {
+  const directory = mkdtempSync(resolve(".validation", "legacy-backup-"));
+  const database = new RivnoteDatabase(join(directory, "rivnote.sqlite"));
+  try {
+    const services = new LocalServices(directory, database);
+    const note = database.execute({ type: "item.save", item: itemInputSchema.parse({ kind: "note", title: "Offline note" }) }).items[0]!;
+    services.createBackup(new Date("2026-12-02"));
+    const file = services.state().backups[0]!.name;
+    assert.match(file, /^rivnote-/);
+    const olderName = file.replace("rivnote-", "dock-");
+    renameSync(join(directory, "backups", file), join(directory, "backups", olderName));
+    services.createBackup(new Date("2026-12-01"));
+    assert.equal(services.state().backups[0]!.name, olderName);
+    database.execute({ type: "item.delete", id: note.id });
+    assert.ok(commandSchema.safeParse({ type: "backup.restore", name: olderName }).success);
+    services.restore(olderName);
+    assert.equal(database.snapshot().items[0]!.title, note.title);
+    assert.equal(commandSchema.safeParse({ type: "backup.restore", name: "../" + olderName }).success, false);
   } finally { database.close(); rmSync(directory, { recursive: true }); }
 });
 
 test("attachments are profile-owned copies and executable file types are rejected", () => {
   const directory = mkdtempSync(resolve(".validation", "attachments-test-"));
-  const database = new DockDatabase(join(directory, "dock.sqlite"));
+  const database = new RivnoteDatabase(join(directory, "rivnote.sqlite"));
   try {
     const services = new LocalServices(directory, database);
     const item = database.execute({ type: "item.save", item: itemInputSchema.parse({ kind: "task", title: "Attach this" }) }).items[0]!;

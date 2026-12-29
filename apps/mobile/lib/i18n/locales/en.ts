@@ -1,6 +1,29 @@
 import { productionEn } from "./production";
 export const en = {
   account: {
+  "verify": "Verify email",
+  "verified": "Email verified",
+  "verifyHint": "Both people must verify their email before sharing a project. Private sync works without this step.",
+  "sendCode": "Send verification code",
+  "enterCode": "Six-digit code",
+  "sent": "Check your email. The code expires in 10 minutes.",
+  "wrongCode": "The code is incorrect or expired. Request a new code if needed.",
+  "resendWait": "Wait a minute before requesting another code.",
+  "sendFailed": "Email delivery is unavailable. Your own notes and tasks can still sync.",
+  "delete": "Delete account",
+  "deleteConfirm": "Delete sync account permanently?",
+  "deleteHint": "This deletes your account, synced notes, tasks and projects you own. All devices are signed out and members lose access. You can’t undo this.",
+  "deleteCopies": "Your local library stays on this device and can’t sync with another account. Device copies and local backups stay in place. Cloud recovery copies can last up to 30 days.",
+  "deletePassword": "Confirm your password",
+  "deleteDenied": "Incorrect password. The account is unchanged.",
+  "local": "Local library",
+  "deleted": "This account was deleted. The library stays on this device and can’t sync with another account.",
+  "updateServer": "This server needs an update for verified sharing and account deletion.",
+  "purgedOriginal": "The original was permanently deleted. Delete this copy or keep it as a new item.",
+  "discardCopy": "Delete saved copy",
+  "discardHint": "Permanently delete the saved copy? This can’t be undone.",
+  "keepCopy": "Keep as a new item",
+  "keepHint": "This copy will sync as a separate item.",
   "recoveryRateError": "Too many recovery attempts. Try again in a minute.",
   "usedCodeError": "This recovery code was already used. Use your latest code.",
 
@@ -21,7 +44,9 @@ export const en = {
   "newHere": "New to Rivnote?",
   "already": "Already have an account?",
   "reset": "Reset password & sign in",
-  "resetHint": "Use the recovery code you saved. Rivnote does not send email reset links.",
+  "resetHint": "Use your saved recovery code or request one by email. Resetting signs out your other devices.",
+  "emailRecovery": "Email me a code",
+  "recoveryRequested": "Check your inbox for a code valid for 10 minutes. Unverified addresses need approval from your sync provider.",
   "privacy": "Your local notes stay safe. Tasks, notes and projects sync; attachments and preferences stay on this device.",
   "server": "Custom sync server",
   "back": "Back",
@@ -67,6 +92,7 @@ export const en = {
 },
 
   syncState: {
+    expired: "Session ended. Sign in again to sync your saved changes.",
     disconnected: "Disconnected",
     pending: "Changes waiting to sync",
     syncing: "Syncing…",

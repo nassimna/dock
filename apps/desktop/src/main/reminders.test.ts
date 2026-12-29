@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commandSchema, itemInputSchema, nextOccurrence, settingsSchema, workspaceSchema } from "@dock/contracts";
+import { commandSchema, itemInputSchema, nextOccurrence, settingsSchema, workspaceSchema } from "@rivnote/contracts";
 import { randomUUID } from "node:crypto";
-import { DockDatabase } from "./database.ts";
+import { RivnoteDatabase } from "./database.ts";
 import { checkReminders, isQuiet, ReminderJournal } from "./reminders.ts";
 
 test("reminders dispatch once, retry if unavailable, and dispatch again after snooze", async () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const now = new Date("2026-10-08T12:00:00Z");
   try {
     const command = commandSchema.parse({
@@ -62,7 +62,7 @@ test("quiet hours cover midnight and monthly recurrence stays inside the next mo
 
 
 test("multiple reminders await display acknowledgment and retry failures with backoff", async () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const journal = new ReminderJournal();
   const now = new Date("2026-10-25T12:00:00Z");
   try {
@@ -88,7 +88,7 @@ test("multiple reminders await display acknowledgment and retry failures with ba
 });
 
 test("display confirmation for an old schedule cannot acknowledge a rescheduled reminder", async () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const now = new Date("2026-10-25T12:00:00Z");
   try {
     const item = database.execute({ type: "item.save", item: itemInputSchema.parse({
@@ -106,7 +106,7 @@ test("display confirmation for an old schedule cannot acknowledge a rescheduled 
 
 
 test("unchanged reminder checks do not request a window update", async () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const now = new Date("2026-10-26T12:00:00Z"), journal = new ReminderJournal();
   try {
     assert.equal(await checkReminders(database, () => true, now, journal), false);
@@ -117,7 +117,7 @@ test("unchanged reminder checks do not request a window update", async () => {
 });
 
 test("explicit reminders exclude completed, deleted and revoked tasks and return when access is restored", async () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const now = new Date("2026-10-26T12:00:00Z");
   const project = workspaceSchema.parse({ projects: [{ id: randomUUID(), name: "Shared" }] }).projects[0]!;
   const save = (title: string, projectId: string | null = null) => database.execute({ type: "item.save", item: itemInputSchema.parse({

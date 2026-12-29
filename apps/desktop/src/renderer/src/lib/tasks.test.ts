@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { itemSchema, localDate, workspaceSchema } from '@dock/contracts';
+import { itemSchema, localDate, workspaceSchema } from '@rivnote/contracts';
 import { parseTaskText, compileFilter, compileSearch, taskComparator, recurrenceLabel } from './tasks.ts';
 
 const projectId = randomUUID();
@@ -68,9 +68,24 @@ test('repeat labels read naturally and search covers labels, comments and projec
   assert.equal(recurrenceLabel({ ...item, recurrence: 'weekdays' }), 'Every weekday');
   for (const query of ['@home', 'blue can', 'release plan']) assert.equal(compileSearch(query, workspace)(item), true);
   assert.equal(compileSearch('missing', workspace)(item), false);
+  const arabic = { ...item, title: 'إجتِمَـاع ١٢', body: 'مُراجعة الجدول', tags: ['مُهمّ'] };
+  for (const text of ['اجتماع 12', 'مراجعة', '@مهم', '۱۲']) assert.equal(compileSearch(text, workspace)(arabic), true);
+  assert.equal(arabic.title, 'إجتِمَـاع ١٢');
   const search = compileSearch('  WATER  ', workspace);
   assert.equal(search(item), true);
   assert.equal(search({ ...item, title: 'Different title' }), false);
   assert.equal(compileSearch('renamed project', { ...workspace, projects: workspace.projects.map(project => ({ ...project, name: 'Renamed project' })) })(item), true);
   assert.equal(compileSearch('release plan', workspace)({ ...item, task: { ...item.task, projectId: null } }), false);
+});
+
+test('Arabic quick tasks keep their wording and recognize local times and vowelled labels', () => {
+  const parsed = parseTaskText('مُراجعة ١٢ غدًا الساعة ٣:٠٥ مساءً @مُهِمّ', workspace, now);
+  assert.equal(parsed.title, 'مُراجعة ١٢');
+  assert.deepEqual(parsed.tags, ['مُهِمّ']);
+  assert.deepEqual(parsed.recognized, ['@مُهِمّ', 'غدًا', 'الساعة ٣:٠٥ مساءً']);
+  assert.equal(parsed.scheduledAt, new Date(2026, 9, 26, 15, 5).toISOString());
+  assert.equal(parseTaskText('الاجتماع اليوم ۱۴:۳۰', workspace, now).scheduledAt, new Date(2026, 9, 25, 14, 30).toISOString());
+  assert.equal(parseTaskText('موعد غداً ١٢ ص', workspace, now).scheduledAt, new Date(2026, 9, 26, 0).toISOString());
+  assert.equal(parseTaskText('موعد غدوة ١١:٣٠', workspace, now, ['غدوة', '١١:٣٠']).title, 'موعد غدوة ١١:٣٠');
+  assert.throws(() => parseTaskText('موعد ٢٥:٩٠', workspace, now), /valid time/);
 });

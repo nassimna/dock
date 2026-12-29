@@ -1,8 +1,8 @@
-import type { DesktopBridge } from "@dock/contracts";
+import type { DesktopBridge } from "@rivnote/contracts";
 import "vite/client";
 
 declare global {
   interface Window {
-    dock: DesktopBridge;
+    rivnote: DesktopBridge;
   }
 }

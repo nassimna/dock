@@ -11,7 +11,7 @@ import {
   BottomSheetModalProvider,
 } from "@gorhom/bottom-sheet";
 import { MenuView } from "@react-native-menu/menu";
-import { useDock, useCommand } from "@/lib/use-dock";
+import { useRivnote, useCommand } from "@/lib/use-rivnote";
 import { enableReminders } from "@/lib/reminders";
 import { addAttachment, openAttachment } from "@/lib/files";
 import {
@@ -20,8 +20,8 @@ import {
   noteStyleSchema,
   type Item,
   type TaskProperties,
-} from "@dock/contracts";
-import { parseTaskText } from "@dock/core/tasks";
+} from "@rivnote/contracts";
+import { parseTaskText } from "@rivnote/core/tasks";
 import dayjs from "dayjs";
 import * as Crypto from "expo-crypto";
 import { Stack, router, useLocalSearchParams } from "expo-router";
@@ -61,7 +61,7 @@ function CaptureForm({
 }) {
   const { t, i18n } = useTranslation();
   const { colors, scheme } = useTheme();
-  const snapshot = useDock().data!;
+  const snapshot = useRivnote().data!;
   const save = useSaveItem(),
     command = useCommand();
   const nativeAction = useMutation({
@@ -1034,7 +1034,7 @@ export function CaptureScreen() {
     projectId?: string;
     parentId?: string;
   }>();
-  const query = useDock();
+  const query = useRivnote();
   const { t } = useTranslation();
   const item = query.data?.items.find((value) => value.id === params.id);
   if (query.isPending)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { localDate, type Item, type Snapshot } from '@dock/contracts';
+import { localDate, type Item, type Snapshot } from '@rivnote/contracts';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { ChevronLeft, ChevronRight, CalendarDays, List, Plus } from 'lucide-react';
@@ -79,7 +79,7 @@ export function Schedule({ items, renderTasks, snapshot, dispatch, onOpen, onAdd
           <span>
             {new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
           </span>
-          <span>{selectedTasks.length} tasks</span>
+          <span>{selectedTasks.length} {selectedTasks.length === 1 ? "task" : "tasks"}</span>
         </div>
         {selectedTasks.length ? renderTasks(selectedTasks) : <Empty title="A little breathing room">No tasks scheduled for this day.</Empty>}
       </section>
@@ -95,7 +95,7 @@ export function Schedule({ items, renderTasks, snapshot, dispatch, onOpen, onAdd
             draggable
             onDragStart={event => event.dataTransfer.setData('text/plain', item.id)}
             onClick={() => onOpen(item)}>
-            {item.title}
+            <bdi>{item.title}</bdi>
             <small>{item.task.durationMinutes}m</small>
           </Button>)}
         </div>
@@ -109,7 +109,7 @@ export function Schedule({ items, renderTasks, snapshot, dispatch, onOpen, onAdd
           </div>)}
           <div className="deadline-label">Deadlines</div>
           {days.map(day => <div className="deadline-cell" key={localDate(day)}>
-            {tasks.filter(item => item.task.deadline && localDate(new Date(item.task.deadline)) === localDate(day)).map(item => <Button variant="ghost" size="xs" key={item.id} onClick={() => onOpen(item)}>{item.title}</Button>)}
+            {tasks.filter(item => item.task.deadline && localDate(new Date(item.task.deadline)) === localDate(day)).map(item => <Button variant="ghost" size="xs" key={item.id} onClick={() => onOpen(item)}><bdi>{item.title}</bdi></Button>)}
           </div>)}
           <div className="week-hours">
             {Array.from({ length: 24 }, (_, hour) => <span key={hour}>{String(hour).padStart(2, '0')}:00</span>)}
@@ -174,7 +174,7 @@ export function Schedule({ items, renderTasks, snapshot, dispatch, onOpen, onAdd
                   resize(item, item.task.durationMinutes + (event.key === 'ArrowDown' ? 15 : -15));
                 }}
                 title={`${item.title} · ${new Date(item.scheduledAt!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${item.task.durationMinutes}m · Drag the bottom edge or press Shift+↑/↓ to change length`}>
-                <strong>{item.title}</strong>
+                <strong dir="auto">{item.title}</strong>
                 {item.task.durationMinutes >= 45 && <small>
                   {new Date(item.scheduledAt!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ·
                   {item.task.durationMinutes}m

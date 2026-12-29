@@ -1,18 +1,18 @@
 {
-  "name": "@dock/desktop",
-  "version": "0.3.8",
+  "name": "@rivnote/desktop",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "main": "out/main/index.cjs",
   "description": "Quick capture, tasks, and notes for desktop",
   "scripts": {
     "build": "electron-vite build",
-    "package:mac": "electron-builder --mac dmg zip --publish never",
+    "package:mac": "node ../../scripts/package-mac.mjs",
     "package:linux": "electron-builder --linux AppImage --publish never"
   },
   "dependencies": {
-    "@dock/core": "workspace:*",
-    "@dock/contracts": "workspace:*",
+    "@rivnote/core": "workspace:*",
+    "@rivnote/contracts": "workspace:*",
     "@radix-ui/react-checkbox": "^1.3.12",
     "@radix-ui/react-dialog": "^1.2.0",
     "@radix-ui/react-label": "^2.1.16",

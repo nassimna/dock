@@ -2,7 +2,7 @@ import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
-import type { Item } from "@dock/contracts";
+import type { Item } from "@rivnote/contracts";
 import dayjs from "dayjs";
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";

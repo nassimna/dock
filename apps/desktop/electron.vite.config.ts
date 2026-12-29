@@ -7,7 +7,7 @@ export default defineConfig({
   main: {
     plugins: [
       externalizeDepsPlugin({
-        exclude: ["@dock/contracts", "@dock/core", "zod"],
+        exclude: ["@rivnote/contracts", "@rivnote/core", "zod"],
       }),
     ],
     build: {
@@ -15,7 +15,7 @@ export default defineConfig({
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin({ exclude: ["@dock/contracts", "zod"] })],
+    plugins: [externalizeDepsPlugin({ exclude: ["@rivnote/contracts", "zod"] })],
     build: {
       rollupOptions: { output: { format: "cjs", entryFileNames: "index.cjs" } },
     },
@@ -30,7 +30,7 @@ export default defineConfig({
       react(),
       tailwindcss(),
       {
-        name: "dock-development-csp",
+        name: "rivnote-development-csp",
         transformIndexHtml(html, context) {
           if (!context.server) return html;
           return html

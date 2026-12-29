@@ -1,8 +1,8 @@
 import {
-  DockSync,
+  RivnoteSync,
   type SyncAuthCommand,
   type SyncFetch,
-} from "@dock/core/sync";
+} from "@rivnote/core/sync";
 import {
   syncCredentialsSchema,
   syncStatusSchema,
@@ -10,7 +10,7 @@ import {
   type SyncCredentials,
   type SyncStatus,
   type SyncFeatureCommand,
-} from "@dock/contracts";
+} from "@rivnote/contracts";
 import * as SecureStore from "expo-secure-store";
 import * as Device from "expo-device";
 import { fetch } from "expo/fetch";
@@ -18,7 +18,7 @@ import { AppState } from "react-native";
 import { getDatabase, notifyChanged } from "./database";
 
 const SESSION_KEY = "dock.sync.session";
-let engine: DockSync | undefined;
+let engine: RivnoteSync | undefined;
 let credentials: SyncCredentials | null = null;
 let initialization: Promise<void> | undefined;
 let active = AppState.currentState === "active";
@@ -74,11 +74,16 @@ const nativeFetch: SyncFetch = async (url, init) => {
 };
 
 function createEngine() {
-  return new DockSync(
+  return new RivnoteSync(
     getDatabase(),
     notifyChanged,
     Device.modelName ?? "Rivnote Android",
     nativeFetch,
+    async () => {
+      await SecureStore.deleteItemAsync(SESSION_KEY);
+      credentials = null;
+      recoveryCode = "";
+    },
   );
 }
 async function stopEngine() {
@@ -88,6 +93,7 @@ async function stopEngine() {
   }
 }
 function resumeEngine() {
+  if (active) getDatabase().purgeExpired();
   if (active && credentials) {
     engine = createEngine();
     engine.restore(credentials);
@@ -97,6 +103,10 @@ function resumeEngine() {
 
 export function initializeSync() {
   return (initialization ??= serialize(async () => {
+    if (getDatabase().syncAccount()?.deleted) {
+      await SecureStore.deleteItemAsync(SESSION_KEY);
+      return;
+    }
     const saved = await SecureStore.getItemAsync(SESSION_KEY);
     if (saved) {
       try {
@@ -152,6 +162,10 @@ export async function authenticate(command: SyncAuthCommand) {
 export async function syncFeature(command: SyncFeatureCommand) {
   await initializeSync();
   return serialize(async () => {
+    if (command.type === "sync.recovery.email") {
+      await createEngine().feature(command);
+      return;
+    }
     if (command.type === "sync.recover") {
       await stopEngine();
       try {
@@ -198,6 +212,7 @@ export function syncStatus(): SyncStatus {
     engine?.status() ??
     syncStatusSchema.parse({
       connected: false,
+      accountDeleted: getDatabase().syncAccount()?.deleted,
       endpoint: getDatabase().syncAccount()?.endpoint ?? "",
       email: "",
       phase: "disconnected",

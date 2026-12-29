@@ -1,27 +1,30 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { commandSchema, taskPropertiesSchema, workspaceSchema, syncItemSchema, type ItemInput, type DataCommand } from "@dock/contracts";
-import { DockDatabase } from "./database.ts";
+import { commandSchema, taskPropertiesSchema, workspaceSchema, syncItemSchema, type ItemInput, type DataCommand } from "@rivnote/contracts";
+import { RivnoteDatabase } from "./database.ts";
 import { schema, syncSchema, notesSchema, tasksSchema } from "./schema.ts";
 
 const now = new Date("2026-10-25T12:00:00Z");
+beforeEach(() => mock.timers.enable({ apis: ["Date"], now: now.getTime() }));
+afterEach(() => mock.timers.reset());
+
 function dataCommand(input: unknown): DataCommand {
   const command = commandSchema.parse(input);
   if (command.type !== "item.save" && command.type !== "workspace.save" && command.type !== "item.bulk" && command.type !== "template.apply")
     throw new Error("Expected a test data command.");
   return command;
 }
-function save(database: DockDatabase, input: ItemInput) {
+function save(database: RivnoteDatabase, input: ItemInput) {
   return database.execute(dataCommand({ type: "item.save", item: input }), now);
 }
 
 test("v3 migration preserves important tasks, rich notes and completion history", () => {
   const directory = mkdtempSync(join(resolve(".validation"), "task-migration-"));
-  const filename = join(directory, "dock.sqlite");
+  const filename = join(directory, "rivnote.sqlite");
   const old = new DatabaseSync(filename);
   const taskId = randomUUID();
   const noteId = randomUUID();
@@ -31,7 +34,7 @@ test("v3 migration preserves important tasks, rich notes and completion history"
   old.prepare(`INSERT INTO items(id,kind,title,body,created_at,updated_at,tags,note_style,space)
     VALUES(?, 'note', 'Writing', ?, ?, ?, ?, ?, 'Inbox')`).run(noteId, "<h2>العربية</h2>", now.toISOString(), now.toISOString(), '["reference"]', '{"font":"serif"}');
   old.close();
-  const database = new DockDatabase(filename);
+  const database = new RivnoteDatabase(filename);
   try {
     const state = database.snapshot();
     assert.equal(state.items.find(item => item.id === taskId)?.task.priority, 1);
@@ -44,7 +47,7 @@ test("v3 migration preserves important tasks, rich notes and completion history"
 
 test("v4 migration indexes task parents and preserves data across reopening", () => {
   const directory = mkdtempSync(join(resolve(".validation"), "task-index-migration-"));
-  const filename = join(directory, "dock.sqlite");
+  const filename = join(directory, "rivnote.sqlite");
   const id = randomUUID();
   const old = new DatabaseSync(filename);
   old.exec(schema + syncSchema + notesSchema + tasksSchema);
@@ -53,7 +56,7 @@ test("v4 migration indexes task parents and preserves data across reopening", ()
   old.close();
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const database = new DockDatabase(filename);
+      const database = new RivnoteDatabase(filename);
       try { assert.equal(database.snapshot().items.find(item => item.id === id)?.title, "Keep this task"); }
       finally { database.close(); }
     }
@@ -67,7 +70,7 @@ test("v4 migration indexes task parents and preserves data across reopening", ()
 });
 
 test("task properties, sections, subtasks and bulk edits persist with atomic revision checks", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const projectId = randomUUID();
   const sectionId = randomUUID();
   try {
@@ -88,7 +91,7 @@ test("task properties, sections, subtasks and bulk edits persist with atomic rev
     assert.equal(changed.items.every(item => item.task.priority === 3 && item.tags[0] === "release"), true);
     assert.equal(changed.items.find(item => item.id === parent.id)?.task.durationMinutes, 90);
     const freshParent = changed.items.find(item => item.id === parent.id)!;
-    save(database, { ...freshParent, expectedRevision: freshParent.revision, task: undefined, title: "Ship Dock" });
+    save(database, { ...freshParent, expectedRevision: freshParent.revision, task: undefined, title: "Ship Rivnote" });
     assert.equal(database.snapshot().items.find(item => item.id === parent.id)?.task.durationMinutes, 90);
     const nextProjectId = randomUUID();
     database.execute(dataCommand({ type: "workspace.save", workspace: { ...database.workspace(), projects: [...database.workspace().projects, { id: nextProjectId, name: "Next" }] } }));
@@ -133,7 +136,7 @@ test("task properties, sections, subtasks and bulk edits persist with atomic rev
 });
 
 test("custom recurrence preserves task metadata and shifts reminders after completion", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   try {
     const original = save(database, { kind: "task", title: "Water plants", tags: ["home"], recurrence: "custom", scheduledAt: "2026-10-20T09:00:00Z",
       task: { priority: 3, durationMinutes: 10, repeat: { interval: 2, unit: "day", afterCompletion: true }, reminders: ["2026-10-20T08:45:00Z"] } }).items[0]!;
@@ -146,7 +149,7 @@ test("custom recurrence preserves task metadata and shifts reminders after compl
     assert.equal(state.items.find(item => item.id === original.id)?.completedAt, now.toISOString());
     database.execute({ type: "item.complete", id: original.id }, now);
     assert.equal(database.snapshot().items.length, 2);
-    const restored = new DockDatabase(":memory:");
+    const restored = new RivnoteDatabase(":memory:");
     try {
       restored.restoreBackup(database.backup());
       restored.execute({ type: "item.toggle", id: original.id }, now);
@@ -157,8 +160,8 @@ test("custom recurrence preserves task metadata and shifts reminders after compl
 });
 
 test("backup restore is additive, transactionally validates relationships, and revives deleted records", () => {
-  const source = new DockDatabase(":memory:");
-  const target = new DockDatabase(":memory:");
+  const source = new RivnoteDatabase(":memory:");
+  const target = new RivnoteDatabase(":memory:");
   try {
     const note = save(source, { kind: "note", title: "Reference", body: "Keep me" }).items[0]!;
     const task = save(source, { kind: "task", title: "Do it", linkedNoteId: note.id, task: { priority: 2 } }).items.find(item => item.kind === "task")!;
@@ -178,7 +181,7 @@ test("backup restore is additive, transactionally validates relationships, and r
 });
 
 test("revoked shared projects retain local records but hide data and pending mutations until access returns", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const project = workspaceSchema.parse({ projects: [{ id: randomUUID(), name: "Shared" }] }).projects[0]!;
   try {
     database.applySharedProjects([project], [project.id]);
@@ -195,7 +198,7 @@ test("revoked shared projects retain local records but hide data and pending mut
 });
 
 test("one bulk Undo restores changed descendants and preserves earlier completed or deleted children", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   try {
     const parent = save(database, { kind: "task", title: "Parent" }).items[0]!;
     const activeChild = save(database, { kind: "task", title: "Active child", task: { parentId: parent.id } }).items.find(item => item.title === "Active child")!;
@@ -224,7 +227,7 @@ test("one bulk Undo restores changed descendants and preserves earlier completed
 });
 
 test("bulk Undo includes recurring descendants and new occurrences while preserving unrelated completed tasks", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   try {
     const parent = save(database, { kind: "task", title: "Daily parent", scheduledAt: now.toISOString(), recurrence: "daily" }).items[0]!;
     const child = save(database, { kind: "task", title: "Daily child", scheduledAt: now.toISOString(), recurrence: "daily", task: { parentId: parent.id } })
@@ -246,7 +249,7 @@ test("bulk Undo includes recurring descendants and new occurrences while preserv
 });
 
 test("Undo rejects later edits atomically and restores a deleted note without changing linked tasks", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   try {
     const first = save(database, { kind: "task", title: "First" }).items[0]!;
     const second = save(database, { kind: "task", title: "Second" }).items.find(item => item.title === "Second")!;
@@ -268,8 +271,8 @@ test("Undo rejects later edits atomically and restores a deleted note without ch
 
 test("Undo completion hides its recurring follow-up and recompletion after restart revives exactly one occurrence", () => {
   const directory = mkdtempSync(join(resolve(".validation"), "undo-recurrence-"));
-  const filename = join(directory, "dock.sqlite");
-  let database = new DockDatabase(filename);
+  const filename = join(directory, "rivnote.sqlite");
+  let database = new RivnoteDatabase(filename);
   try {
     const original = save(database, { kind: "task", title: "Daily review", scheduledAt: now.toISOString(), recurrence: "daily" }).items[0]!;
     const completed = database.execute({ type: "item.complete", id: original.id }, now);
@@ -280,7 +283,7 @@ test("Undo completion hides its recurring follow-up and recompletion after resta
     assert.equal(undone.items[0]!.done, false);
     assert.equal(undone.deletedItems.some(item => item.id === followUp.id), true);
     database.close();
-    database = new DockDatabase(filename);
+    database = new RivnoteDatabase(filename);
     const recompleted = database.execute({ type: "item.complete", id: original.id }, now);
     assert.equal(recompleted.items.length, 2);
     assert.equal(recompleted.items.find(item => item.id === followUp.id)!.done, false);
@@ -296,11 +299,23 @@ test("Undo completion hides its recurring follow-up and recompletion after resta
   } finally { database.close(); rmSync(directory, { recursive: true }); }
 });
 
+test("Recently deleted includes the 30-day boundary and hides items past it", () => {
+  const database = new RivnoteDatabase(":memory:");
+  try {
+    const item = save(database, { kind: "task", title: "Review expiry" }).items[0]!;
+    database.execute({ type: "item.delete", id: item.id }, now);
+    mock.timers.tick(30 * 86_400_000);
+    assert.deepEqual(database.snapshot().deletedItems.map(deleted => deleted.id), [item.id]);
+    mock.timers.tick(1);
+    assert.equal(database.snapshot().deletedItems.length, 0);
+  } finally { database.close(); }
+});
+
 test("Work and Personal space tasks move into projects once, and permanent delete wipes trashed items", () => {
   const directory = mkdtempSync(join(resolve(".validation"), "task-spaces-"));
-  const filename = join(directory, "dock.sqlite");
+  const filename = join(directory, "rivnote.sqlite");
   try {
-    let database = new DockDatabase(filename);
+    let database = new RivnoteDatabase(filename);
     database.execute(dataCommand({ type: "workspace.save", workspace: workspaceSchema.parse({ projects: [{ id: randomUUID(), name: "work" }] }) }), now);
     const parent = save(database, { kind: "task", title: "Ship", space: "Work" }).items[0]!;
     save(database, { kind: "task", title: "Draft", space: "Inbox", task: taskPropertiesSchema.parse({ parentId: parent.id }) });
@@ -311,7 +326,7 @@ test("Work and Personal space tasks move into projects once, and permanent delet
     const raw = new DatabaseSync(filename);
     raw.exec("DELETE FROM settings WHERE key = 'spaces_folded'");
     raw.close();
-    database = new DockDatabase(filename);
+    database = new RivnoteDatabase(filename);
     let state = database.snapshot();
     const work = state.workspace.projects.find(project => project.name === "work")!;
     const personal = state.workspace.projects.find(project => project.name === "Personal")!;
@@ -335,7 +350,7 @@ test("Work and Personal space tasks move into projects once, and permanent delet
 test("removing a board column moves its tasks to No section and keeps hidden columns", () => {
   const directory = mkdtempSync(join(resolve(".validation"), "task-columns-"));
   try {
-    const database = new DockDatabase(join(directory, "dock.sqlite"));
+    const database = new RivnoteDatabase(join(directory, "rivnote.sqlite"));
     const projectId = randomUUID(), doing = randomUUID(), done = randomUUID();
     const project = { id: projectId, name: "Board", sections: [{ id: doing, name: "Doing" }, { id: done, name: "Done" }], hiddenColumns: ["none"] };
     database.execute(dataCommand({ type: "workspace.save", workspace: workspaceSchema.parse({ projects: [project] }) }), now);
@@ -354,7 +369,7 @@ test("removing a board column moves its tasks to No section and keeps hidden col
 
 
 test("board reorder is atomic, revision checked and preserves task fields", () => {
-  const database = new DockDatabase(":memory:");
+  const database = new RivnoteDatabase(":memory:");
   const projectId = randomUUID(), sectionId = randomUUID();
   try {
     database.execute({ type: "workspace.save", workspace: workspaceSchema.parse({ projects: [{ id: projectId, name: "Board", sections: [{ id: sectionId, name: "Queue" }] }] }) });

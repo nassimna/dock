@@ -4,12 +4,12 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { DateTimeField } from "@/components/ui/date-time-field";
 import { Text } from "@/components/ui/text";
-import { useDock, useCommand } from "@/lib/use-dock";
+import { useRivnote, useCommand } from "@/lib/use-rivnote";
 import { saveWorkspace } from "@/features/workspace/api/workspace";
 import { cn } from "@/lib/utils";
 import { syncStatus } from "@/lib/sync";
-import { compileFilter, compileSearch, taskComparator } from "@dock/core/tasks";
-import type { Item } from "@dock/contracts";
+import { compileFilter, compileSearch, taskComparator } from "@rivnote/core/tasks";
+import type { Item } from "@rivnote/contracts";
 import { useMutation } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import * as Crypto from "expo-crypto";
@@ -30,7 +30,7 @@ import { useSetTaskDone } from "../mutations/mutations";
 
 export function ItemsScreen({ kind }: { kind: Item["kind"] }) {
   const { t } = useTranslation();
-  const query = useDock(),
+  const query = useRivnote(),
     toggle = useSetTaskDone(),
     command = useCommand();
   const [filter, setFilter] = useState("inbox"),
@@ -190,7 +190,7 @@ export function ItemsScreen({ kind }: { kind: Item["kind"] }) {
           <Button
             variant="ghost"
             icon={
-              status?.phase === "error"
+              status?.phase === "error" || status?.phase === "expired"
                 ? "cloud-offline-outline"
                 : "cloud-outline"
             }

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { reminderLogSchema, type Item, type ReminderLog, type Settings } from "@dock/contracts";
-import type { DockDatabase } from "./database.ts";
+import { reminderLogSchema, type Item, type ReminderLog, type Settings } from "@rivnote/contracts";
+import type { RivnoteDatabase } from "./database.ts";
 
 export function isQuiet(settings: Settings, now: Date): boolean {
   if (!settings.quietHours) return false;
@@ -42,7 +42,7 @@ export class ReminderJournal {
 }
 
 export async function checkReminders(
-  database: DockDatabase,
+  database: RivnoteDatabase,
   notify: (item: Item) => boolean | Promise<boolean>,
   now = new Date(),
   journal = new ReminderJournal(),

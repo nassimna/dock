@@ -1,4 +1,4 @@
-import { updateStateSchema, type UpdateState } from "@dock/contracts";
+import { updateStateSchema, type UpdateState } from "@rivnote/contracts";
 import type { AppUpdater } from "electron-updater";
 import type { AppUpdaterEvents } from "electron-updater/out/AppUpdater";
 
@@ -8,7 +8,7 @@ export type UpdateBackend = Pick<AppUpdater,
     on<Event extends keyof AppUpdaterEvents>(event: Event, listener: AppUpdaterEvents[Event]): unknown;
   };
 
-export class DockUpdates {
+export class RivnoteUpdates {
   private current: UpdateState;
   private automatic = false;
   private stopped = false;
@@ -109,7 +109,7 @@ export class DockUpdates {
       return;
     }
     console.error("Rivnote update failed:", error);
-    const invalidDownload = error instanceof Error && "code" in error && error.code === "ERR_DOCK_UPDATE_INVALID";
+    const invalidDownload = error instanceof Error && "code" in error && error.code === "ERR_RIVNOTE_UPDATE_INVALID";
     const retry = invalidDownload ? "download" : this.current.status === "installing" ? "install" :
       this.current.status === "downloading" ? "download" : this.current.retry;
     this.set("error", { version: this.current.version, retry,

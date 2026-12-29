@@ -91,7 +91,7 @@ const Contents = Node.create({
   },
 });
 const Formatting = Extension.create({
-  name: "dockFormatting",
+  name: "rivnoteFormatting",
   addGlobalAttributes() {
     return [
       {
@@ -129,8 +129,8 @@ const Formatting = Extension.create({
   },
 });
 let lastSelection: { from: number; to: number } | undefined;
-const dockBridge = new BridgeExtension({
-  forceName: "dockFormatting",
+const rivnoteBridge = new BridgeExtension({
+  forceName: "rivnoteFormatting",
   tiptapExtension: Formatting,
   tiptapExtensionDeps: [
     CodeBlock,
@@ -163,7 +163,7 @@ const dockBridge = new BridgeExtension({
     Contents,
   ],
   onBridgeMessage(editor, message) {
-    if (message.type !== "dock-format") return false;
+    if (message.type !== "rivnote-format") return false;
     const { action, value } = message.payload;
     if (action === "restoreSelection") {
       if (lastSelection)
@@ -240,12 +240,13 @@ function NoteEditor() {
     bridges: [
       ...TenTapStartKit.filter((bridge) => bridge.name !== LinkBridge.name),
       LinkBridge.configureExtension({
-        protocols: ["dock-note"],
+        protocols: ["rivnote-note", "dock-note"],
         openOnClick: false,
       }),
-      dockBridge,
+      rivnoteBridge,
     ],
     tiptapOptions: {
+      textDirection: "auto",
       content: window.initialContent || "",
       contentType: "markdown",
       onSelectionUpdate: ({ editor }) => {
@@ -261,7 +262,7 @@ function NoteEditor() {
           if (!anchor) return false;
           event.preventDefault();
           sendMessage({
-            type: "dock-link",
+            type: "rivnote-link",
             payload: { url: anchor.getAttribute("href") ?? "" },
           });
           return true;

@@ -2,13 +2,19 @@ import { useState } from "react";
 import { GitCompareArrows } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { conflictMergeSchema, type Item, type Snapshot } from "@dock/contracts";
+import { conflictMergeSchema, type Item, type Snapshot } from "@rivnote/contracts";
 import { errorMessage, type Dispatch } from "./state";
 import { ConflictMergeEditor, type MergeDraft } from "./ConflictMergeEditor";
 
 type Conflict = Snapshot["syncConflicts"][number];
 type Choice = "original" | "copy" | "both" | "merge";
 const choices = { original: "Keep current version", copy: "Use saved copy", both: "Keep both", merge: "Save merged version" };
+
+function choiceLabel(conflict: Conflict, choice: Choice) {
+  if (choice === "both" && !conflict.original) return "Keep as a new item";
+  if (choice === "original" && conflict.originalDeleted) return conflict.original ? "Keep deletion" : "Delete saved copy";
+  return choices[choice];
+}
 
 export function SyncConflicts({ snapshot, dispatch, onClose, onOpenItem, beforeResolve }: {
   snapshot: Snapshot; dispatch: Dispatch; onClose: () => void;
@@ -22,6 +28,7 @@ export function SyncConflicts({ snapshot, dispatch, onClose, onOpenItem, beforeR
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const selected = snapshot.syncConflicts.find(conflict => conflict.copy.id === selectedId);
+  const savedOnly = selected && !selected.original && !draft;
   const draftDirty = !!draft && (draft.result.title !== draft.conflict.original?.title || draft.result.body !== draft.conflict.original?.body || draft.result.metadata !== "current");
   const versionsChanged = !!draft && (!selected || selected.copy.revision !== draft.conflict.copy.revision || selected.original?.revision !== draft.conflict.original?.revision);
   function leaveMerge(destination: "close" | "merge") {
@@ -73,10 +80,11 @@ export function SyncConflicts({ snapshot, dispatch, onClose, onOpenItem, beforeR
   }
   return <>
     <Dialog open onOpenChange={open => { if (!open && !busy) leaveMerge("close"); }}>
-      <DialogContent className={`sync-conflicts-dialog${draft ? " sync-manual-merge" : ""}`}>
+      <DialogContent className={`sync-conflicts-dialog${draft ? " sync-manual-merge" : savedOnly ? " sync-saved-only" : ""}`}>
         <DialogHeader>
-          <DialogTitle><GitCompareArrows size={20} /> {draft ? "Merge manually" : selected ? "Compare versions" : "Sync conflicts"}</DialogTitle>
-          <DialogDescription>{draft ? "Current and saved versions stay read-only. Edit the merged result, then save it. Both originals will remain recoverable in Recently deleted." : selected ? "The same item changed before both devices synced. Compare the versions, choose one, or merge their text manually." : "Review competing edits and choose which versions to keep. Decisions sync when Rivnote is connected."}</DialogDescription>
+          <DialogTitle><GitCompareArrows size={20} /> {draft ? "Merge manually" : savedOnly ? "Review saved copy" : selected ? "Compare versions" : "Sync conflicts"}</DialogTitle>
+          <DialogDescription>{savedOnly ?
+            selected.originalDeleted ? "The original was permanently deleted. You can delete this saved copy too or keep it as a new item." : "The original is unavailable. You can keep this copy as a separate item." : draft ? "Current and saved versions stay read-only. Edit the merged result, then save it. Both originals will remain recoverable in Recently deleted." : selected ? "The same item changed before both devices synced. Compare the versions, choose one, or merge their text manually." : "Review competing edits and choose which versions to keep. Decisions sync when Rivnote is connected."}</DialogDescription>
         </DialogHeader>
         <div className="sync-conflicts-content">
           {status && <p role="status">{status}</p>}
@@ -89,15 +97,15 @@ export function SyncConflicts({ snapshot, dispatch, onClose, onOpenItem, beforeR
             <ConflictMergeEditor draft={draft} snapshot={snapshot} onChange={result => setDraft({ ...draft, result })} onBlockedLink={() => setError("Save or cancel this merge before opening another note.")} />
           </> : selected ? <>
             <div className="sync-conflict-compare">
-              {selected.original ? version(selected.original, "current", selected.originalDeleted) : <p className="sync-conflict-version">The original is unavailable or was not recorded by an older app. Keep this copy as a separate item; no original will be changed.</p>}
+              {selected.original && version(selected.original, "current", selected.originalDeleted)}
               {version(selected.copy, "saved")}
             </div>
-            <p className="muted">Discarded versions move to Recently deleted. Using the saved copy updates the original item and keeps its links.</p>
+            {selected.original && <p className="muted">Discarded versions move to Recently deleted. Using the saved copy updates the original item and keeps its links.</p>}
           </> : <div className="sync-conflict-list">
             {snapshot.syncConflicts.length === 0 && <p>No conflicts to resolve.</p>}
             {snapshot.syncConflicts.map(conflict => <div className="sync-conflict-row" key={conflict.copy.id}>
-              <div><h3 dir="auto">{conflict.original?.title ?? conflict.copy.title}</h3><p className="muted">{conflict.original ? "Two versions need review." : "Older conflict copy. Its original was not recorded."}</p></div>
-              <Button type="button" variant="outline" onClick={() => { setSelectedId(conflict.copy.id); setStatus(""); setError(""); }} aria-label={`Review ${conflict.original?.title ?? conflict.copy.title}`}>Compare versions</Button>
+              <div><h3 dir="auto">{conflict.original?.title ?? conflict.copy.title}</h3><p className="muted">{conflict.original ? "Two versions need review." : conflict.originalDeleted ? "The original was permanently deleted." : "The original is unavailable."}</p></div>
+              <Button type="button" variant="outline" onClick={() => { setSelectedId(conflict.copy.id); setStatus(""); setError(""); }} aria-label={`Review ${conflict.original?.title ?? conflict.copy.title}`}>{conflict.original ? "Compare versions" : "Review copy"}</Button>
             </div>)}
           </div>}
         </div>
@@ -107,10 +115,10 @@ export function SyncConflicts({ snapshot, dispatch, onClose, onOpenItem, beforeR
             <Button type="button" disabled={busy || versionsChanged} onClick={confirmMerge}>Save merged version</Button>
           </> : selected ? <>
             <Button type="button" variant="ghost" disabled={busy} onClick={() => { setSelectedId(null); setError(""); }}>Back to conflicts</Button>
-            <Button type="button" variant="outline" disabled={busy || !selected.original} onClick={() => { if (selected.original) { setDraft({ conflict: selected, result: { title: selected.original.title, body: selected.original.body, metadata: "current" } }); setError(""); } }}>Merge manually</Button>
-            {(["original", "copy", "both"] as const).map(choice => <Button key={choice} type="button" variant={choice === "both" ? "default" : "outline"}
-              disabled={busy || choice !== "both" && !selected.original}
-              onClick={() => setConfirmation({ conflict: selected, choice })}>{choice === "original" && selected.originalDeleted ? "Keep deletion" : choices[choice]}</Button>)}
+            {selected.original && <Button type="button" variant="outline" disabled={busy} onClick={() => { if (selected.original) { setDraft({ conflict: selected, result: { title: selected.original.title, body: selected.original.body, metadata: "current" } }); setError(""); } }}>Merge manually</Button>}
+            {(["original", "copy", "both"] as const).filter(choice => selected.original || choice === "both" || choice === "original" && selected.originalDeleted)
+              .map(choice => <Button key={choice} type="button" variant={choice === "both" ? "default" : "outline"}
+                disabled={busy} onClick={() => setConfirmation({ conflict: selected, choice })}>{choiceLabel(selected, choice)}</Button>)}
           </> : <Button type="button" variant="outline" onClick={onClose}>Done</Button>}
         </DialogFooter>
       </DialogContent>
@@ -118,12 +126,14 @@ export function SyncConflicts({ snapshot, dispatch, onClose, onOpenItem, beforeR
     <Dialog open={confirmation !== null} onOpenChange={open => { if (!open && !busy) setConfirmation(null); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{confirmation?.choice === "original" && confirmation.conflict.originalDeleted ? "Keep deletion" : confirmation ? choices[confirmation.choice] : "Confirm choice"}</DialogTitle>
-          <DialogDescription>{confirmation?.choice === "merge" ? "Save your merged title and text on the original item. Both source versions will be kept in Recently deleted." : confirmation?.choice === "both" ? "Both versions will remain as separate items and this conflict will be marked resolved." : "The discarded version will move to Recently deleted. Using the saved copy preserves the original item's identity and links."}</DialogDescription>
+          <DialogTitle>{confirmation ? choiceLabel(confirmation.conflict, confirmation.choice) : "Confirm choice"}</DialogTitle>
+          <DialogDescription>{confirmation && !confirmation.conflict.original ?
+            confirmation.choice === "original" ? "Permanently delete the saved copy too? This can’t be undone." : "Rivnote will sync the saved copy as a separate item. The original stays unchanged." :
+            confirmation?.choice === "merge" ? "Save your merged title and text on the original item. Both source versions will be kept in Recently deleted." : confirmation?.choice === "both" ? "Both versions will remain as separate items and this conflict will be marked resolved." : "The discarded version will move to Recently deleted. Using the saved copy preserves the original item's identity and links."}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</Button>
-          <Button type="button" disabled={busy} onClick={() => void resolve()}>{busy ? "Saving…" : "Confirm choice"}</Button>
+          <Button type="button" variant={confirmation?.choice === "original" && !confirmation.conflict.original ? "destructive" : "default"} disabled={busy} onClick={() => void resolve()}>{busy ? "Saving…" : confirmation && !confirmation.conflict.original ? choiceLabel(confirmation.conflict, confirmation.choice) : "Confirm choice"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

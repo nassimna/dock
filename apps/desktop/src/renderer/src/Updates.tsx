@@ -1,5 +1,5 @@
 import { Download, LoaderCircle, RefreshCw } from "lucide-react";
-import type { UpdateState } from "@dock/contracts";
+import type { UpdateState } from "@rivnote/contracts";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";

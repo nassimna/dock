@@ -3,12 +3,12 @@ import { accessSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
-if (!process.env.DOCK_ANDROID_SIGNING_PROPERTIES) {
+if (!process.env.RIVNOTE_ANDROID_SIGNING_PROPERTIES) {
   throw new Error(
-    "Set DOCK_ANDROID_SIGNING_PROPERTIES to your private signing properties file.",
+    "Set RIVNOTE_ANDROID_SIGNING_PROPERTIES to your private signing properties file.",
   );
 }
-accessSync(process.env.DOCK_ANDROID_SIGNING_PROPERTIES);
+accessSync(process.env.RIVNOTE_ANDROID_SIGNING_PROPERTIES);
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL("../", import.meta.url));
 const env = { ...process.env, APP_VARIANT: "production" };

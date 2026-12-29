@@ -12,7 +12,7 @@ import {
   reconcileReminders,
   reminderState,
 } from "@/lib/reminders";
-import { useDock, useCommand } from "@/lib/use-dock";
+import { useRivnote, useCommand } from "@/lib/use-rivnote";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getPermissionsAsync } from "expo-notifications";
 import dayjs from "dayjs";
@@ -26,7 +26,7 @@ export function DataScreen() {
   const { t } = useTranslation();
   const { section } = useLocalSearchParams<{ section?: string }>();
   const backupsOnly = section === "backups";
-  const query = useDock(),
+  const query = useRivnote(),
     command = useCommand();
   const client = useQueryClient();
   const data = useQuery({
@@ -174,7 +174,7 @@ export function DataScreen() {
               key={name}
               className="gap-2 rounded-md border border-border p-3"
             >
-              <Text>{name}</Text>
+              <Text>{name.replace(/^[a-z]+-/, "").replace(/T(\d\d)-(\d\d)-(\d\d)-\d{3}\.json$/, " · $1:$2:$3")}</Text>
               <Button
                 variant="outline"
                 label={t("production.restore")}

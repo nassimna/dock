@@ -8,7 +8,7 @@ const child = spawn(
   process.platform === "win32" ? "pnpm.cmd" : "pnpm",
   [
     "--filter",
-    "@dock/desktop",
+    "@rivnote/desktop",
     "exec",
     "electron-vite",
     mode === "dev" ? "dev" : "preview",

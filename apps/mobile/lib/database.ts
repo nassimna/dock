@@ -1,5 +1,5 @@
-import { DockDatabase, type SqliteConnection } from "@dock/core/database";
-import { appBrand, itemSchema, type StoreSnapshot } from "@dock/contracts";
+import { RivnoteDatabase, type SqliteConnection } from "@rivnote/core/database";
+import { appBrand, itemSchema, type StoreSnapshot } from "@rivnote/contracts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import * as Crypto from "expo-crypto";
@@ -7,10 +7,10 @@ import { defaultDatabaseDirectory, openDatabaseSync } from "expo-sqlite";
 import { File } from "expo-file-system";
 import { storage } from "./storage";
 
-let database: DockDatabase | undefined;
+let database: RivnoteDatabase | undefined;
 const listeners = new Set<() => void>();
 
-export function getDatabase(): DockDatabase {
+export function getDatabase(): RivnoteDatabase {
   if (database) return database;
   const directory = `file://${defaultDatabaseDirectory}`;
   const filename = new File(directory, appBrand.databaseFilename);
@@ -40,7 +40,7 @@ export function getDatabase(): DockDatabase {
     }),
     close: () => sqlite.closeSync(),
   };
-  const next = new DockDatabase(connection, {
+  const next = new RivnoteDatabase(connection, {
     randomUUID: Crypto.randomUUID,
     sha256: (value) => sha256(utf8ToBytes(value)),
   });

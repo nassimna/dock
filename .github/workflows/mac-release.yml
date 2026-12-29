@@ -19,31 +19,43 @@ jobs:
           - runner: macos-15-intel
             arch: x64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
-      DOCK_TEST_ROOT: ${{ github.workspace }}/.validation/mac-ci
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      RIVNOTE_TEST_ROOT: ${{ github.workspace }}/.validation/mac-ci
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.22.3
           cache: pnpm
       - name: Install desktop workspace
-        run: pnpm install --frozen-lockfile --filter @dock/desktop... --filter @dock/sync --filter dock
-      - name: Check desktop and updater
+        run: pnpm install --frozen-lockfile --filter @rivnote/desktop... --filter @rivnote/sync --filter rivnote
+      - name: Check desktop, database, sync and updater
         run: |
-          mkdir -p "$DOCK_TEST_ROOT"
+          mkdir -p "$RIVNOTE_TEST_ROOT"
           pnpm typecheck
-          node --experimental-strip-types --test apps/desktop/src/main/database.test.ts apps/desktop/src/main/mac-update-installer.test.ts apps/desktop/src/main/updates.test.ts
-      - name: Package signed Mac archives
+          pnpm test
+      - name: Sign and notarize the application and installer
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          pnpm build
-          pnpm --filter @dock/desktop exec electron-builder --mac dmg zip --${{ matrix.arch }} --publish never --config.mac.identity=-
+          set -eu
+          test -n "$CSC_LINK" && test -n "$API_KEY_BASE64" || { echo "Missing Developer ID or notarization key"; exit 1; }
+          export APPLE_API_KEY="$RUNNER_TEMP/rivnote-notary.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          (umask 077 && printf '%s' "$API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY")
+          unset API_KEY_BASE64
+          pnpm package:mac
+      - name: Exercise the production renderer
+        run: pnpm test:desktop
       - name: Verify packaged app and installer
         run: node --experimental-strip-types scripts/verify-mac-release.mjs ${{ matrix.arch }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-release-${{ matrix.arch }}
           path: |
@@ -53,12 +65,36 @@ jobs:
             apps/desktop/release/latest-mac.yml
           if-no-files-found: error
           retention-days: 3
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: mac-verification-${{ matrix.arch }}
           path: |
-            .validation/mac-release-${{ matrix.arch }}/*.json
-            .validation/mac-release-${{ matrix.arch }}/*.png
+            .validation/mac-release-${{ matrix.arch }}/result.json
+            .validation/mac-release-${{ matrix.arch }}/updated-mac.png
+          include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 3
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter rivnote --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mac-release-*
+          path: incoming
+      - name: Verify both updates and create a single update manifest
+        run: node scripts/merge-mac-updates.mjs incoming distribution
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rivnote-mac-distribution
+          path: distribution/*
+          if-no-files-found: error

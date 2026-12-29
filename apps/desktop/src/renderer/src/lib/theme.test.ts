@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { settingsSchema } from "@dock/contracts";
+import { settingsSchema } from "@rivnote/contracts";
 import { floatingStyle, themeStyle } from "./theme.ts";
 
 test("Rivnote defaults and legacy appearance choices retain independent custom colors", () => {

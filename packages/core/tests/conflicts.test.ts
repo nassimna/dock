@@ -6,8 +6,8 @@ import {
   commandSchema,
   itemInputSchema,
   syncMutationSchema,
-} from "@dock/contracts";
-import { DockDatabase } from "../src/database.ts";
+} from "@rivnote/contracts";
+import { RivnoteDatabase } from "../src/database.ts";
 
 const runtime = {
   randomUUID,
@@ -15,7 +15,7 @@ const runtime = {
 };
 function fixture(kind: "note" | "task" = "note") {
   const sqlite = new DatabaseSync(":memory:");
-  const db = new DockDatabase(sqlite, runtime);
+  const db = new RivnoteDatabase(sqlite, runtime);
   const item = db.execute({
     type: "item.save",
     item: itemInputSchema.parse({
@@ -42,7 +42,7 @@ function fixture(kind: "note" | "task" = "note") {
   return { db, sqlite, conflict, initial };
 }
 function resolution(
-  conflict: ReturnType<DockDatabase["syncConflicts"]>[number],
+  conflict: ReturnType<RivnoteDatabase["syncConflicts"]>[number],
   choice: "original" | "copy" | "both",
 ) {
   return {
@@ -59,7 +59,7 @@ for (const choice of ["original", "copy", "both"] as const) {
     const { db, conflict, initial } = fixture(
       choice === "copy" ? "task" : "note",
     );
-    const other = new DockDatabase(new DatabaseSync(":memory:"), runtime);
+    const other = new RivnoteDatabase(new DatabaseSync(":memory:"), runtime);
     try {
       assert.equal(conflict.original?.id, initial.item.id);
       const copyChange = db
@@ -165,7 +165,7 @@ test("version5 upgrades preserve legacy copies without guessing their original",
     sqlite.exec(
       "ALTER TABLE sync_conflicts DROP COLUMN original_id; PRAGMA user_version = 5",
     );
-    const upgraded = new DockDatabase(sqlite, runtime);
+    const upgraded = new RivnoteDatabase(sqlite, runtime);
     const legacy = upgraded.syncConflicts()[0]!;
     assert.equal(legacy.copy.id, conflict.copy.id);
     assert.equal(legacy.original, null);
@@ -236,7 +236,7 @@ for (const metadata of ["current", "saved"] as const) {
     const { db, initial, conflict } = fixture(
       metadata === "current" ? "note" : "task",
     );
-    const other = new DockDatabase(new DatabaseSync(":memory:"), runtime);
+    const other = new RivnoteDatabase(new DatabaseSync(":memory:"), runtime);
     try {
       db.execute({
         type: "item.save",

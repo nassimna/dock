@@ -7,7 +7,7 @@ import { TimePicker } from "@/components/ui/time-picker";
 import { floatingStyle } from "@/lib/theme";
 import { useEffect, useState } from "react";
 import { Bell, Download, Keyboard, ListFilter, Terminal, Palette, Monitor, UserRound, ChevronRight, Database, type LucideIcon } from "lucide-react";
-import { floatingStyleSchema, settingsSchema, type Settings as Preferences, type Snapshot } from "@dock/contracts";
+import { floatingStyleSchema, settingsSchema, type Settings as Preferences, type Snapshot } from "@rivnote/contracts";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { DataSettings } from "./DataSettings";
 import { UpdateDetails } from "./Updates";
@@ -35,7 +35,7 @@ export function Settings({
     setDraft(current => ({ ...current, floating: { ...current.floating, ...patch } }));
   }
   const changed = JSON.stringify(preferences) !== JSON.stringify(snapshot.settings);
-  useEffect(() => window.dock.onBeforeUpdate(async () => {
+  useEffect(() => window.rivnote.onBeforeUpdate(async () => {
     if (changed) throw new Error("Wait for your preferences to finish saving before restarting Rivnote.");
   }));
   // Changes save automatically once input pauses; invalid values wait until they are corrected.
@@ -99,7 +99,7 @@ export function Settings({
       <div className="settings-content">
       {category === "general" && <button type="button" className="settings-account-card" onClick={onAccount}>
         <UserRound size={24} /><span><strong>{snapshot.sync.connected ? snapshot.sync.email : "Your Rivnote account"}</strong>
-        <small>{snapshot.sync.connected ? "Sync, security and signed-in devices" : "Sign in to keep your notes and tasks with you"}</small></span><ChevronRight size={18} />
+        <small>{snapshot.sync.accountDeleted ? "Local library on this device" : snapshot.sync.connected ? "Sync, security and signed-in devices" : "Sign in to keep your notes and tasks with you"}</small></span><ChevronRight size={18} />
       </button>}
       <form onSubmit={event => event.preventDefault()}>
         {category !== "updates" && category !== "data" && <div className="preferences-save"><span role="status">{status || "Changes save automatically."}</span></div>}
@@ -301,12 +301,9 @@ export function Settings({
           Changes appear immediately in your other Rivnote windows. Sign in to your
           account to sync with your other devices.
         </p>
-        <Input
-          className="data-path"
-          aria-label="Database location"
-          value={snapshot.system.dataPath}
-          readOnly
-        />
+        <Button variant="outline" type="button" onClick={() => act({ type: "window", action: "show-database" })}>
+          {snapshot.system.platform === "darwin" ? "Show database in Finder" : "Show database in folder"}
+        </Button>
         <Button variant="outline"
           type="button"
 
@@ -321,8 +318,8 @@ export function Settings({
         </h2>
         <p>The local CLI reads and writes through the running app.</p>
         <pre>
-          pnpm dock list --json{"\n"}pnpm dock add "Review the proposal" --space
-          Work{"\n"}pnpm dock note "Call notes" --body "Follow up Friday"
+          pnpm rivnote list --json{"\n"}pnpm rivnote add "Review the proposal" --space
+          Work{"\n"}pnpm rivnote note "Call notes" --body "Follow up Friday"
         </pre>
         <small className="muted">
           Rivnote {snapshot.system.version} · Local desktop edition

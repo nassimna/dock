@@ -1,8 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
-import { type DataCommand } from "@dock/contracts";
+import { type DataCommand } from "@rivnote/contracts";
 import { execute } from "./actions";
 
-export { useDockQuery as useDock } from "@/features/items/queries/queries";
+export { useRivnoteQuery as useRivnote } from "@/features/items/queries/queries";
 
 export function useCommand() {
   return useMutation({
