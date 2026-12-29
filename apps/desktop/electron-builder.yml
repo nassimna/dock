@@ -8,6 +8,7 @@ files:
   - package.json
 asar: true
 linux:
+  executableName: rivnote
   target: AppImage
   category: Office
   icon: resources/icon.png
