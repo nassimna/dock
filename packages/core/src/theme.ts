@@ -1,4 +1,4 @@
-import type { Settings } from "@dock/contracts";
+import type { Settings } from "@rivnote/contracts";
 type Colors = Settings["themeColors"]["dark"];
 
 export const colorPresets = {

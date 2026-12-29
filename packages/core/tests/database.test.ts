@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { appBrand, commandSchema, syncEndpointSchema } from "@dock/contracts";
-import { DockDatabase } from "../src/database.ts";
-import { DockSync } from "../src/sync.ts";
+import { appBrand, commandSchema, syncEndpointSchema } from "@rivnote/contracts";
+import { RivnoteDatabase } from "../src/database.ts";
+import { RivnoteSync } from "../src/sync.ts";
 
 test("injected SQLite and hash providers retain the desktop recurrence UUID vector", () => {
-  const database = new DockDatabase(new DatabaseSync(":memory:"), {
+  const database = new RivnoteDatabase(new DatabaseSync(":memory:"), {
     randomUUID: () => "00000000-0000-4000-8000-000000000001",
     sha256: value => new Uint8Array(createHash("sha256").update(value).digest()),
   });
@@ -27,7 +27,7 @@ test("injected SQLite and hash providers retain the desktop recurrence UUID vect
 
 test("the hosted endpoint move preserves the bound account, cursor and pending edits", () => {
   const sqlite = new DatabaseSync(":memory:");
-  const database = new DockDatabase(sqlite, {
+  const database = new RivnoteDatabase(sqlite, {
     randomUUID,
     sha256: value => new Uint8Array(createHash("sha256").update(value).digest()),
   });
@@ -51,13 +51,13 @@ test("the hosted endpoint move preserves the bound account, cursor and pending e
 });
 
 test("login and restored sessions use the personal host for the legacy hosted endpoint", async () => {
-  const database = new DockDatabase(new DatabaseSync(":memory:"), {
+  const database = new RivnoteDatabase(new DatabaseSync(":memory:"), {
     randomUUID,
     sha256: value => new Uint8Array(createHash("sha256").update(value).digest()),
   });
   const session = { accountId: randomUUID(), email: "migration@example.com", token: `${randomUUID()}.${"a".repeat(64)}`, expiresAt: "2030-01-01T00:00:00.000Z" };
   const urls: string[] = [];
-  const sync = new DockSync(database, () => {}, "Migration test", async url => {
+  const sync = new RivnoteSync(database, () => {}, "Migration test", async url => {
     urls.push(url);
     return { ok: true, status: 200, json: async () => session };
   });

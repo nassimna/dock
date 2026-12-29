@@ -3,7 +3,17 @@ import {
   type Item,
   type TaskProperties,
   type Workspace,
-} from "@dock/contracts";
+} from "@rivnote/contracts";
+
+function westernDigits(text: string) {
+  return text.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15));
+}
+
+export function searchText(text: string): string {
+  return westernDigits(text.toLowerCase())
+    .replace(/[\u0640\u064b-\u065f\u0670]/g, "")
+    .replace(/[أإآٱ]/g, "ا");
+}
 
 /** `ignore` lists recognized phrases (lowercase) that should stay in the title as plain text. */
 export function parseTaskText(
@@ -18,11 +28,13 @@ export function parseTaskText(
   const task: Partial<TaskProperties> = {};
   const tags: string[] = [];
   const recognized: string[] = [];
-  function take(pattern: RegExp, apply: (match: RegExpMatchArray) => void) {
-    const match = title.match(pattern);
-    if (!match || ignore.includes(match[0].trim().toLowerCase())) return;
+  function take(pattern: RegExp, apply: (match: RegExpMatchArray) => void, input = title) {
+    const match = input.match(pattern);
+    if (!match) return;
+    const phrase = title.slice(match.index, match.index! + match[0].length).trim();
+    if (ignore.includes(phrase.toLowerCase())) return;
     apply(match);
-    recognized.push(match[0].trim());
+    recognized.push(phrase);
     title =
       title.slice(0, match.index) +
       " " +
@@ -46,7 +58,7 @@ export function parseTaskText(
     task.priority = Number(match[1]) as TaskProperties["priority"];
   });
   title = title.replace(
-    /(?:^|\s)@([\p{L}\p{N}_-]{1,40})(?=\s|$)/gu,
+    /(?:^|\s)@([\p{L}\p{M}\p{N}_-]{1,40})(?=\s|$)/gu,
     (match, label: string) => {
       if (ignore.includes(match.trim().toLowerCase())) return match;
       tags.push(label);
@@ -81,36 +93,38 @@ export function parseTaskText(
   );
   let date: Date | undefined;
   take(
-    /(?:^|\s)(today|tomorrow|next\s+(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)|\d{4}-\d{2}-\d{2})(?=\s|$)/i,
+    /(?:^|\s)(today|tomorrow|اليوم|غدً?اً?|بكرة|غدوة|next\s+(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)|\d{4}-\d{2}-\d{2})(?=\s|$)/i,
     (match) => {
       const value = match[1]!.toLowerCase();
       date = new Date(now);
       date.setHours(23, 59, 0, 0);
-      if (value === "tomorrow") date.setDate(date.getDate() + 1);
+      if (["tomorrow", "غدا", "بكرة", "غدوة"].includes(searchText(value))) date.setDate(date.getDate() + 1);
       else if (value.startsWith("next ")) {
         const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(
           value.slice(5, 8),
         );
         date.setDate(date.getDate() + ((day - date.getDay() + 7) % 7 || 7));
-      } else if (value !== "today") {
+      } else if (value !== "today" && value !== "اليوم") {
         date = new Date(`${value}T23:59:00`);
         if (Number.isNaN(date.getTime()) || localDate(date) !== value)
           throw new Error("Use a valid date in YYYY-MM-DD format.");
       }
     },
+    westernDigits(title),
   );
   take(
-    /(?:^|\s)(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?=\s|$)|(?:^|\s)(?:at\s+)?(\d{1,2}):(\d{2})(?=\s|$)/i,
+    /(?:^|\s)(?:(?:at|الساعة)\s+)?(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm|ص|م|صباحً?اً?|مساءً?)|(\d{1,2}):(\d{2}))(?=\s|$)/i,
     (match) => {
       let hour = Number(match[1] ?? match[4]);
       const minute = Number(match[2] ?? match[5] ?? 0);
       if (minute > 59 || (match[3] ? hour < 1 || hour > 12 : hour > 23))
         throw new Error("Use a valid time, such as 9am or 14:30.");
       if (match[3])
-        hour = (hour % 12) + (match[3].toLowerCase() === "pm" ? 12 : 0);
+        hour = (hour % 12) + (/^(pm|م)/i.test(match[3]) ? 12 : 0);
       date ??= new Date(now);
       date.setHours(hour, minute, 0, 0);
     },
+    westernDigits(title),
   );
   if (date) scheduledAt = date.toISOString();
   if (recurrence !== "none" && !scheduledAt) {
@@ -260,19 +274,16 @@ export function compileSearch(
   query: string,
   workspace: Workspace,
 ): (item: Item) => boolean {
-  const value = query.trim().toLowerCase();
+  const value = searchText(query.trim());
   const projects = new Map(
     workspace.projects.map((project) => [project.id, project.name]),
   );
   return (item) =>
-    [
+    searchText([
       item.title,
       item.body,
       projects.get(item.task.projectId ?? "") ?? "",
       ...item.tags.map((tag) => `@${tag}`),
       ...item.task.comments.map((comment) => comment.body),
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(value);
+    ].join(" ")).includes(value);
 }

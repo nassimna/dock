@@ -36,7 +36,7 @@ export class AdHocMacUpdater extends electronUpdater.AppUpdater {
     this.installing = true;
     void this.install(this.downloaded).catch(error => {
       this.installing = false;
-      if (error instanceof Error && "code" in error && error.code === "ERR_DOCK_UPDATE_INVALID") {
+      if (error instanceof Error && "code" in error && error.code === "ERR_RIVNOTE_UPDATE_INVALID") {
         this.downloaded = undefined;
         this.downloadedUpdateHelper = null;
       }

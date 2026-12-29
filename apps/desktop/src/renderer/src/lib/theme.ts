@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { FloatingStyle, Settings } from "@dock/contracts";
+import type { FloatingStyle, Settings } from "@rivnote/contracts";
 
 type Colors = Settings["themeColors"]["dark"];
 
@@ -64,8 +64,8 @@ export const roundingLevels = {
   { name: string; control: string; small: string; panel: string }
 >;
 
-import { colorPresets } from "@dock/core/theme";
-export { colorPresets } from "@dock/core/theme";
+import { colorPresets } from "@rivnote/core/theme";
+export { colorPresets } from "@rivnote/core/theme";
 
 function colorForeground(color: string): string {
   const rgb = [1, 3, 5].map((offset) => {

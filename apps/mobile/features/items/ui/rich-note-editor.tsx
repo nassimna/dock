@@ -3,8 +3,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Text } from "@/components/ui/text";
 import { useTheme } from "@/lib/theme";
-import type { Item } from "@dock/contracts";
-import { dockEditorHtml } from "../../../.generated/dock-editor";
+import type { Item } from "@rivnote/contracts";
+import { rivnoteEditorHtml } from "../../../.generated/rivnote-editor";
 import {
   BridgeExtension,
   type EditorBridge,
@@ -46,19 +46,19 @@ export function RichNoteEditor({
   const [formatting] = useState(
     () =>
       new BridgeExtension({
-        forceName: "dockFormatting",
+        forceName: "rivnoteFormatting",
         extendEditorInstance: (send) => ({
           format: (action: string, value = "") =>
-            send({ type: "dock-format", payload: { action, value } }),
+            send({ type: "rivnote-format", payload: { action, value } }),
         }),
         onEditorMessage: (message) => {
           if (
-            message.type !== "dock-link" ||
+            message.type !== "rivnote-link" ||
             typeof message.payload?.url !== "string"
           )
             return false;
           const note = message.payload.url.match(
-            /^dock-note:\/\/([0-9a-f-]{36})$/i,
+            /^(?:rivnote|dock)-note:\/\/([0-9a-f-]{36})$/i,
           );
           if (note) onOpenNote(note[1]!);
           else if (/^(https?:|mailto:)/i.test(message.payload.url))
@@ -73,11 +73,11 @@ export function RichNoteEditor({
   const [linkOpen, setLinkOpen] = useState(false);
   const editor = useEditorBridge({
     initialContent: value,
-    customSource: dockEditorHtml,
+    customSource: rivnoteEditorHtml,
     bridgeExtensions: [
       ...TenTapStartKit.filter((bridge) => bridge.name !== LinkBridge.name),
       LinkBridge.configureExtension({
-        protocols: ["dock-note"],
+        protocols: ["rivnote-note", "dock-note"],
         openOnClick: false,
       }),
       formatting,
@@ -293,7 +293,7 @@ export function RichNoteEditor({
                   <Button
                     label={t("production.apply")}
                     disabled={
-                      !/^(https?:\/\/|mailto:|dock-note:\/\/[0-9a-f-]{36}$)/i.test(
+                      !/^(https?:\/\/|mailto:|(?:rivnote|dock)-note:\/\/[0-9a-f-]{36}$)/i.test(
                         link,
                       )
                     }
@@ -332,7 +332,7 @@ export function RichNoteEditor({
               mixedContentMode="never"
               onShouldStartLoadWithRequest={(request) => {
                 const note = request.url.match(
-                  /^dock-note:\/\/([0-9a-f-]{36})$/i,
+                  /^(?:rivnote|dock)-note:\/\/([0-9a-f-]{36})$/i,
                 );
                 if (note) {
                   onOpenNote(note[1]!);

@@ -3,7 +3,7 @@ import { Input } from "@/components/ui/input";
 import { colorPresets, interfacePresets, noteFontFamilies, roundingLevels, themeStyle } from "@/lib/theme";
 import { Check, ChevronRight, Palette, RotateCcw } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { settingsSchema, type Settings as Preferences, type Snapshot } from "@dock/contracts";
+import { settingsSchema, type Settings as Preferences, type Snapshot } from "@rivnote/contracts";
 import type { Act } from "./state";
 
 const colorFields = [
@@ -20,7 +20,7 @@ function MiniWindow({ settings, detailed = false }: { settings: Preferences; det
       <div className="mini-window-bar"><i /><i /><i />{detailed && <span>Rivnote</span>}</div>
       <div className={`mini-window-body ${rail ? "rail" : ""} ${settings.uiPreset}`}>
         <div className="mini-window-sidebar">
-          {["Today", "Inbox", "Upcoming"].map((label, index) => <span key={label} className={index === 0 ? "active" : ""}>
+          {["Today", "Notes", "All tasks"].map((label, index) => <span key={label} className={index === 0 ? "active" : ""}>
             <b />{detailed && !rail && <em>{label}</em>}
           </span>)}
         </div>

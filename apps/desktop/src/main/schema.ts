@@ -1,1 +1,1 @@
-export * from "@dock/core/schema";
+export * from "@rivnote/core/schema";

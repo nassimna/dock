@@ -1,5 +1,5 @@
-import { backupSchema, type Item } from "@dock/contracts";
-import { todoistBackup } from "@dock/core/import";
+import { backupName, newestBackupFirst, backupSchema, type Item } from "@rivnote/contracts";
+import { todoistBackup } from "@rivnote/core/import";
 import * as FileSystem from "expo-file-system/legacy";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
@@ -18,17 +18,14 @@ function directory(name: string) {
 export async function createBackup(share = false) {
   const root = directory("backups");
   await FileSystem.makeDirectoryAsync(root, { intermediates: true });
-  const filename = `dock-${dayjs().format("YYYY-MM-DDTHH-mm-ss-SSS")}.json`;
+  const filename = `rivnote-${dayjs().format("YYYY-MM-DDTHH-mm-ss-SSS")}.json`;
   const uri = root + filename;
   await FileSystem.writeAsStringAsync(
     uri + ".tmp",
     JSON.stringify(getDatabase().backup(), null, 2),
   );
   await FileSystem.moveAsync({ from: uri + ".tmp", to: uri });
-  const backups = (await FileSystem.readDirectoryAsync(root))
-    .filter((name) => /^dock-[\dT-]+\.json$/.test(name))
-    .sort()
-    .reverse();
+  const backups = await listBackups();
   for (const old of backups.slice(30))
     await FileSystem.deleteAsync(root + old, { idempotent: true });
   if (share) await Sharing.shareAsync(uri, { mimeType: "application/json" });
@@ -40,14 +37,13 @@ export async function listBackups() {
   const info = await FileSystem.getInfoAsync(root);
   return info.exists
     ? (await FileSystem.readDirectoryAsync(root))
-        .filter((name) => /^dock-[\dT-]+\.json$/.test(name))
-        .sort()
-        .reverse()
+        .filter((name) => backupName.test(name))
+        .sort(newestBackupFirst)
     : [];
 }
 
 export async function restoreBackup(name: string) {
-  if (!/^dock-[\dT-]+\.json$/.test(name))
+  if (!backupName.test(name))
     throw new Error("Choose a Rivnote backup.");
   const value = await FileSystem.readAsStringAsync(directory("backups") + name);
   const count = getDatabase().restoreBackup(

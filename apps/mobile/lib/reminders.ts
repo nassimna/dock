@@ -2,7 +2,7 @@ import * as Notifications from "expo-notifications";
 import dayjs from "dayjs";
 import { getSnapshot, notifyChanged } from "./database";
 import { storage } from "./storage";
-import { appBrand } from "@dock/contracts";
+import { appBrand } from "@rivnote/contracts";
 
 type Planned = {
   notificationId: string;

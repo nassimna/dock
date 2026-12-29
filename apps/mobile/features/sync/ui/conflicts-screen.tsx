@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { getDatabase } from "@/lib/database";
-import { useCommand, useDock } from "@/lib/use-dock";
-import type { Item } from "@dock/contracts";
+import { useCommand, useRivnote } from "@/lib/use-rivnote";
+import type { Item } from "@rivnote/contracts";
 import { useQuery } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { router } from "expo-router";
@@ -13,7 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 export function ConflictsScreen() {
   const { t } = useTranslation();
-  const dock = useDock();
+  const rivnote = useRivnote();
   const query = useQuery({
     queryKey: ["sync-conflicts"],
     queryFn: () => getDatabase().syncConflicts(),
@@ -33,21 +33,21 @@ export function ConflictsScreen() {
       t(
         {
           original: selected.originalDeleted
-            ? "production.keepDeletion"
+            ? selected.original ? "production.keepDeletion" : "account.discardCopy"
             : "production.keepCurrent",
           copy: "production.keepSaved",
-          both: "production.keepBoth",
+          both: selected.original ? "production.keepBoth" : "account.keepCopy",
         }[choice],
       ),
       t(
-        choice === "both"
-          ? "production.keepBothHelp"
-          : "production.keepOneHelp",
+        !selected.original ? choice === "both" ? "account.keepHint" : "account.discardHint"
+          : choice === "both" ? "production.keepBothHelp" : "production.keepOneHelp",
       ),
       [
         { text: t("common.cancel"), style: "cancel" },
         {
           text: t("production.confirmResolution"),
+          style: !selected.original && choice === "original" ? "destructive" : "default",
           onPress: () =>
             command.mutate(
               {
@@ -107,7 +107,7 @@ export function ConflictsScreen() {
           </Text>
           <Text>
             {t("production.project")}:{" "}
-            {dock.data?.workspace.projects.find(
+            {rivnote.data?.workspace.projects.find(
               (project) => project.id === item.task.projectId,
             )?.name ?? t("items.noProject")}
           </Text>
@@ -186,35 +186,35 @@ export function ConflictsScreen() {
         )}
         {selected ? (
           <>
-            <Text variant="muted">{t("production.conflictHelp")}</Text>
+            {selected.original && <Text variant="muted">{t("production.conflictHelp")}</Text>}
             {selected.original ? (
               version(selected.original, "current", selected.originalDeleted)
             ) : (
               <Text accessibilityRole="alert">
-                {t("production.conflictOriginalMissing")}
+                {t(selected.originalDeleted ? "account.purgedOriginal" : "production.conflictOriginalMissing")}
               </Text>
             )}
             {version(selected.copy, "saved")}
-            <Text variant="muted">{t("production.keepOneHelp")}</Text>
-            <Button
+            {selected.original && <Text variant="muted">{t("production.keepOneHelp")}</Text>}
+            {(selected.original || selected.originalDeleted) && <Button
               variant="outline"
-              disabled={!selected.original || command.isPending}
+              disabled={command.isPending}
               label={t(
                 selected.originalDeleted
-                  ? "production.keepDeletion"
+                  ? selected.original ? "production.keepDeletion" : "account.discardCopy"
                   : "production.keepCurrent",
               )}
               onPress={() => resolve("original")}
-            />
-            <Button
+            />}
+            {selected.original && <Button
               variant="outline"
-              disabled={!selected.original || command.isPending}
+              disabled={command.isPending}
               label={t("production.keepSaved")}
               onPress={() => resolve("copy")}
-            />
+            />}
             <Button
               loading={command.isPending}
-              label={t("production.keepBoth")}
+              label={t(selected.original ? "production.keepBoth" : "account.keepCopy")}
               onPress={() => resolve("both")}
             />
           </>
@@ -236,7 +236,7 @@ export function ConflictsScreen() {
                   <Text variant="muted">
                     {entry.original
                       ? t("production.twoVersions")
-                      : t("production.legacyConflict")}
+                      : t(entry.originalDeleted ? "account.purgedOriginal" : "production.legacyConflict")}
                   </Text>
                   <Button
                     variant="outline"

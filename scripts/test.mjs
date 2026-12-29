@@ -28,7 +28,7 @@ const child = spawn(
     "apps/sync/src/features.test.ts",
     "apps/sync/src/conflicts.test.ts",
   ],
-  { stdio: "inherit", env: { ...process.env, DOCK_TEST_ROOT: directory } },
+  { stdio: "inherit", env: { ...process.env, RIVNOTE_TEST_ROOT: directory } },
 );
 child.on("error", (error) => {
   rmSync(directory, { recursive: true });

@@ -22,10 +22,10 @@ export async function stageMacUpdate(installed: string, archive: string, version
   const hash = createHash("sha512");
   await pipeline(createReadStream(archive), hash);
   if (hash.digest("base64") !== sha512)
-    throw Object.assign(new Error("The downloaded update checksum does not match."), { code: "ERR_DOCK_UPDATE_INVALID" });
+    throw Object.assign(new Error("The downloaded update checksum does not match."), { code: "ERR_RIVNOTE_UPDATE_INVALID" });
   if (!(await lstat(installed)).isDirectory()) throw new Error("Rivnote must be installed in a regular application folder.");
   await access(dirname(installed), constants.W_OK);
-  const stage = await mkdtemp(join(dirname(installed), ".dock-update-"));
+  const stage = await mkdtemp(join(dirname(installed), ".rivnote-update-"));
   try {
     const { stdout } = await execute("/usr/bin/unzip", ["-Z", "-1", archive], { maxBuffer: 16 * 1024 * 1024 });
     const entries = stdout.trim().split("\n");
@@ -77,14 +77,14 @@ if ! /bin/mv "$update_installed" "$update_backup"; then
 fi
 if ! /bin/mv "$update_replacement" "$update_installed"; then
   /bin/mv "$update_backup" "$update_installed"
-  /usr/bin/open -n -g --env "DOCK_DATA_DIR=$update_profile" "$update_installed" --args "$@"
+  /usr/bin/open -n -g --env "RIVNOTE_DATA_DIR=$update_profile" "$update_installed" --args "$@"
   /bin/rm -rf "$update_stage"
   exit 1
 fi
-if ! /usr/bin/open -n -g --env "DOCK_DATA_DIR=$update_profile" "$update_installed" --args "$@"; then
+if ! /usr/bin/open -n -g --env "RIVNOTE_DATA_DIR=$update_profile" "$update_installed" --args "$@"; then
   /bin/mv "$update_installed" "$update_replacement"
   /bin/mv "$update_backup" "$update_installed"
-  /usr/bin/open -n -g --env "DOCK_DATA_DIR=$update_profile" "$update_installed" --args "$@"
+  /usr/bin/open -n -g --env "RIVNOTE_DATA_DIR=$update_profile" "$update_installed" --args "$@"
   /bin/rm -rf "$update_stage"
   exit 1
 fi
@@ -94,7 +94,7 @@ fi
 export async function startMacInstaller(stage: string, installed: string, replacement: string, profile: string, args: string[]) {
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn("/bin/sh", ["-c", MAC_INSTALL_SCRIPT, "dock-update", stage, installed, replacement, String(process.pid), profile, ...args], {
+  const child = spawn("/bin/sh", ["-c", MAC_INSTALL_SCRIPT, "rivnote-update", stage, installed, replacement, String(process.pid), profile, ...args], {
     detached: true, stdio: ["ignore", "pipe", "ignore"], env,
   });
   await new Promise<void>((resolve, reject) => {

@@ -4,13 +4,13 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { beforeEach, after, afterEach, mock, test } from "node:test";
-import { DockDatabase } from "@dock/core/database";
-import { projectSchema, type DataCommand } from "@dock/contracts";
+import { RivnoteDatabase } from "@rivnote/core/database";
+import { projectSchema, type DataCommand } from "@rivnote/contracts";
 
 const parent = resolve("../../.validation");
 mkdirSync(parent, { recursive: true });
 const root = mkdtempSync(join(parent, "mobile-api-"));
-let database: DockDatabase;
+let database: RivnoteDatabase;
 let filename: string;
 const runtime = {
   randomUUID,
@@ -31,7 +31,7 @@ mock.module("../../../lib/actions.ts", {
 const { listItems, saveItem, setTaskDone } = await import("./items.ts");
 beforeEach(() => {
   filename = join(root, randomUUID() + ".sqlite");
-  database = new DockDatabase(new DatabaseSync(filename), runtime);
+  database = new RivnoteDatabase(new DatabaseSync(filename), runtime);
 });
 afterEach(() => database.close());
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -66,7 +66,7 @@ test("tasks and rich notes preserve priority and metadata across edits and SQLit
     "Ready for review",
   );
   database.close();
-  database = new DockDatabase(new DatabaseSync(filename), runtime);
+  database = new RivnoteDatabase(new DatabaseSync(filename), runtime);
   assert.equal(
     listItems().find((item) => item.id === note.id)?.body,
     note.body,

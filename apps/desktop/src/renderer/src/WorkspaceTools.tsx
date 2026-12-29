@@ -6,9 +6,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Hash, Plus, Search, Star, X } from 'lucide-react';
-import { type Item, type Project, type Snapshot } from '@dock/contracts';
-import { compileFilter } from './lib/tasks';
+import { Circle, CircleCheck, Command, FileText, Hash, Plus, Search, Star, X } from 'lucide-react';
+import { type Item, type Project, type Snapshot } from '@rivnote/contracts';
+import { compileFilter, compileSearch, searchText } from './lib/tasks';
 import { errorMessage, type Dispatch } from './state';
 import { Empty } from './components';
 export function ProjectEditor({ project, snapshot, dispatch, onClose, onSaved }: { project: Project | null; snapshot: Snapshot; dispatch: Dispatch; onClose: () => void; onSaved: (id: string) => void; }) {
@@ -232,26 +232,37 @@ export function Templates({ snapshot, dispatch, projectId, onClose }: { snapshot
   </Dialog>;
 }
 
-export function CommandMenu({ snapshot, actions, onClose, onTask, onProject }: { snapshot: Snapshot; actions: { title: string; run: () => void; }[]; onClose: () => void; onTask: (item: Item) => void; onProject: (id: string) => void; }) {
+export function CommandMenu({ snapshot, actions, onClose, onTask, onNote, onProject }: { snapshot: Snapshot; actions: { title: string; run: () => void; }[]; onClose: () => void; onTask: (item: Item) => void; onNote: (id: string) => void; onProject: (id: string) => void; }) {
   const [query, setQuery] = useState('');
-  const commands = [...actions, ...snapshot.workspace.projects.map(project => ({ title: `Project: ${project.name}`, run: () => onProject(project.id) })), ...snapshot.items.filter(item => item.kind === 'task' && !item.done).map(item => ({ title: item.title, run: () => onTask(item) }))].filter(action => action.title.toLowerCase().includes(query.toLowerCase())).slice(0, 40);
+  const modifier = snapshot.system.platform === "darwin" ? "⌘" : "Ctrl+";
+  const term = searchText(query.trim());
+  const matches = compileSearch(term, snapshot.workspace);
+  const commands = [
+    ...actions.filter(action => action.title.toLowerCase().includes(term)).map(action => ({ ...action, icon: Command, kind: "Action" })),
+    ...snapshot.workspace.projects.filter(project => searchText(project.name).includes(term))
+      .map(project => ({ title: project.name, run: () => onProject(project.id), icon: Hash, kind: "Project" })),
+    ...snapshot.items.filter(item => term ? matches(item) : !item.done)
+      .map(item => ({ title: item.title, run: () => item.kind === "note" ? onNote(item.id) : onTask(item),
+        icon: item.kind === "note" ? FileText : item.done ? CircleCheck : Circle,
+        kind: item.kind === "note" ? "Note" : item.done ? "Done" : "Task" })),
+  ].slice(0, term ? undefined : 40);
   const [selected, setSelected] = useState(0);
   const activeCommand = useRef<HTMLButtonElement>(null);
   useEffect(() => { activeCommand.current?.scrollIntoView({ block: 'nearest' }); }, [selected]);
   function run(index: number) { const command = commands[index]; if (command) { onClose(); command.run(); } }
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent className="command-menu" aria-describedby={undefined}>
-      <DialogTitle>Commands &amp; search</DialogTitle>
+      <DialogTitle>Search Rivnote</DialogTitle>
       <div className="search">
         <Search size="1rem" />
         <Input
           autoFocus
-          aria-label="Search commands"
+          aria-label="Search"
           value={query}
-          placeholder="Find a task, project, or action…"
+          placeholder="Find notes, tasks, projects or actions…"
           onChange={event => { setQuery(event.target.value); setSelected(0); }}
           onKeyDown={event => {
-            if (['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+            if (!event.nativeEvent.isComposing && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
               event.preventDefault();
               if (event.key === 'Enter') run(selected); else setSelected(index => Math.max(0, Math.min(commands.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1))));
             }
@@ -260,13 +271,12 @@ export function CommandMenu({ snapshot, actions, onClose, onTask, onProject }: {
       <div className="command-results">
         {commands.map((command, index) => <Button variant="ghost" key={`${index}-${command.title}`} ref={index === selected ? activeCommand : undefined}
             className={index === selected ? 'active' : ''} onClick={() => run(index)}>
-          <Hash size="0.9375rem" />
-          {command.title}
+          <command.icon /><span dir="auto">{command.title}</span><small>{command.kind}</small>
         </Button>)}
-        {!commands.length && <p className="muted">No matching commands or tasks.</p>}
+        {!commands.length && <p className="muted">No matches yet</p>}
       </div>
       <p className="muted">↑ ↓ to choose · Enter to open · Esc to close</p>
-      <p className="muted command-shortcuts">In task lists: J/K or ↑ ↓ move · Enter opens · E completes · Q adds a task · / searches · ⌘Z undoes</p>
+      <p className="muted command-shortcuts">{modifier}N New note · {modifier}Shift+N New task · {modifier}Z Undo</p>
     </DialogContent>
   </Dialog>;
 }

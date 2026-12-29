@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Database, Bell, Download, RefreshCw, Upload } from 'lucide-react';
-import type { Snapshot, Command } from '@dock/contracts';
+import type { Snapshot, Command } from '@rivnote/contracts';
 import { Button } from '@/components/ui/button';
 import { errorMessage, type Dispatch } from './state';
 export function DataSettings({ snapshot, dispatch, section }: { snapshot: Snapshot; dispatch: Dispatch; section: "backups" | "reminders"; }) {
@@ -31,7 +31,7 @@ export function DataSettings({ snapshot, dispatch, section }: { snapshot: Snapsh
         {services.backups.length ? services.backups.map(backup => <div className="deleted-row" key={backup.name}>
           <div>
             <strong>{new Date(backup.createdAt).toLocaleString()}</strong>
-            <small>{Math.ceil(backup.size / 1024)} KB · {backup.name}</small>
+            <small>{Math.ceil(backup.size / 1024)} KB</small>
           </div>
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void run({ type: 'backup.restore', name: backup.name })}>Restore missing items</Button>
         </div>) : <p className="muted">Your first backup will appear here.</p>}

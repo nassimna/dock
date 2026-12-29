@@ -10,8 +10,8 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 const password = "legacy-password-for-migration-2026";
 
 test("Better Auth migration retains legacy passwords, identities, data and sessions; recovery atomically replaces both session generations", async () => {
-  assert.ok(process.env.DOCK_TEST_ROOT);
-  const directory = mkdtempSync(join(process.env.DOCK_TEST_ROOT, "auth-migration-"));
+  assert.ok(process.env.RIVNOTE_TEST_ROOT);
+  const directory = mkdtempSync(join(process.env.RIVNOTE_TEST_ROOT, "auth-migration-"));
   const id = randomUUID(), otherId = randomUUID(), noteId = randomUUID();
   const oldToken = `${id}.${randomBytes(32).toString("hex")}`;
   const otherToken = `${otherId}.${randomBytes(32).toString("hex")}`;
@@ -92,8 +92,8 @@ test("Better Auth migration retains legacy passwords, identities, data and sessi
 });
 
 test("a failed Better Auth credential insert leaves signup retryable without touching existing accounts", async () => {
-  assert.ok(process.env.DOCK_TEST_ROOT);
-  const directory = mkdtempSync(join(process.env.DOCK_TEST_ROOT, "auth-signup-"));
+  assert.ok(process.env.RIVNOTE_TEST_ROOT);
+  const directory = mkdtempSync(join(process.env.RIVNOTE_TEST_ROOT, "auth-signup-"));
   const server = await startSyncFixture(directory);
   const signup = (email: string) => fetch(server.endpoint + "/auth/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
   try {

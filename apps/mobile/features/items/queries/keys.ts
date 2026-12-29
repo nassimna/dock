@@ -1,1 +1,1 @@
-export const itemKeys = { all: ["dock"] as const };
+export const itemKeys = { all: ["rivnote"] as const };

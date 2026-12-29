@@ -6,8 +6,8 @@ import {
   useMemo,
   useState,
 } from "react";
-import { colorPresets } from "@dock/core/theme";
-import { useDock } from "./use-dock";
+import { colorPresets } from "@rivnote/core/theme";
+import { useRivnote } from "./use-rivnote";
 import { vars } from "nativewind";
 import { Appearance, Platform } from "react-native";
 import {
@@ -64,7 +64,7 @@ function resolve(preference: ThemePreference): ResolvedScheme {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const settings = useDock().data?.settings;
+  const settings = useRivnote().data?.settings;
   const [preference, setPreferenceState] = useState<ThemePreference>(
     getStoredThemePreference,
   );

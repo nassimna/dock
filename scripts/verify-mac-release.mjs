@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, rmSync, readdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -19,49 +19,84 @@ const packagedDirectory = join(release, arch === "arm64" ? "mac-arm64" : "mac");
 const bundles = readdirSync(packagedDirectory).filter(name => name.endsWith(".app"));
 assert.equal(bundles.length, 1);
 const packagedBundle = join(packagedDirectory, bundles[0]);
+async function verifyApp(path) {
+  await execute("/usr/bin/lipo", [join(path, "Contents/MacOS/Rivnote"), "-verify_arch", arch === "arm64" ? "arm64" : "x86_64"]);
+  await execute("/usr/bin/codesign", ["--verify", "--strict", "--deep", path]);
+  const { stderr } = await execute("/usr/bin/codesign", ["-dv", "--verbose=4", path]);
+  assert.match(stderr, /^Authority=Developer ID Application:/m);
+  assert.match(stderr, /^Identifier=dev\.dock\.desktop$/m);
+  const team = stderr.match(/^TeamIdentifier=([A-Z0-9]{10})$/m)?.[1];
+  const cdHash = stderr.match(/^CDHash=([a-f0-9]{40})$/m)?.[1];
+  assert(team && cdHash, "Expected a signed app with a team and code directory hash.");
+  assert.match(stderr, /flags=.*\bruntime\b/);
+  await execute("xcrun", ["stapler", "validate", path]);
+  await execute("/usr/sbin/spctl", ["--assess", "--type", "execute", path]);
+  return { team, cdHash };
+}
+const signature = await verifyApp(packagedBundle);
 const root = resolve(`.validation/mac-release-${arch}`);
-const installed = join(root, "installed/Dock.app");
-const profile = join(root, "profile");
-const archive = join(release, `Rivnote-${version}-${arch}-mac.zip`);
+const previous = arch === "arm64"
+  ? { version: "0.2.2", file: "Dock-0.2.2-arm64-mac.zip", sha256: "2e2a15fbac9c565274c580be6b875fe9e43b2f52aa6a08e01c096f21560d9cb5" }
+  : { version: "0.3.8", file: "Rivnote-0.3.8-x64-mac.zip", sha256: "e79c6fcb8d015a0e73146fc5aa612d4c63480b7635d24b994660bbead1c85123" };
 mkdirSync(root, { recursive: true });
-mkdirSync(join(root, "installed"), { recursive: true });
-mkdirSync(profile, { recursive: true });
-const env = { ...process.env, DOCK_DATA_DIR: profile };
+const run = mkdtempSync(join(root, "upgrade-"));
+const installed = join(run, "installed", "dock.app");
+const profile = join(run, "profile");
+const base = join(release, "Rivnote-" + version + "-" + arch + "-mac");
+const archive = base + ".zip";
+const image = base + ".dmg";
+mkdirSync(join(run, "installed"));
+mkdirSync(profile);
+const env = { ...process.env, RIVNOTE_DATA_DIR: profile, DOCK_DATA_DIR: profile };
 delete env.ELECTRON_RUN_AS_NODE;
 let app, browser, updatedPid, helper;
 const descriptorPath = join(profile, "local-api.json");
 try {
-  if (arch === "arm64") {
-    const legacyZip = join(root, "legacy.zip");
-    await execute("curl", ["--fail", "--location", "--silent", "--show-error", "--output", legacyZip,
-      "https://github.com/nassimna/dock/releases/download/v0.2.2/Dock-0.2.2-arm64-mac.zip"], { timeout: 180000 });
-    assert.equal(createHash("sha256").update(readFileSync(legacyZip)).digest("hex"), "2e2a15fbac9c565274c580be6b875fe9e43b2f52aa6a08e01c096f21560d9cb5");
-    await execute("/usr/bin/ditto", ["-x", "-k", legacyZip, join(root, "installed")]);
-  } else {
-    await execute("/usr/bin/ditto", [packagedBundle, installed]);
+  const { stderr } = await execute("/usr/bin/codesign", ["-dv", "--verbose=4", image]);
+  assert.match(stderr, /^Authority=Developer ID Application:/m);
+  assert.equal(stderr.match(/^TeamIdentifier=(.+)$/m)?.[1], signature.team);
+  const volume = join(run, "image");
+  mkdirSync(volume);
+  await execute("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", volume, image]);
+  try {
+    assert.deepEqual(await verifyApp(join(volume, "Rivnote.app")), signature, "The DMG contains a different application.");
+  } finally {
+    await execute("/usr/bin/hdiutil", ["detach", volume]);
   }
-  assert(existsSync(installed));
-  app = await _electron.launch({ executablePath: join(installed, "Contents/MacOS/dock"), args: ["--mute-audio"], env, chromiumSandbox: true });
+  const previousZip = join(run, previous.file);
+  await execute("curl", ["--fail", "--location", "--silent", "--show-error", "--retry", "2", "--connect-timeout", "30",
+    "--output", previousZip, `https://github.com/nassimna/dock/releases/download/v${previous.version}/${previous.file}`],
+    { timeout: 15 * 60_000 });
+  assert.equal(createHash("sha256").update(readFileSync(previousZip)).digest("hex"), previous.sha256);
+  await execute("/usr/bin/ditto", ["-x", "-k", previousZip, join(run, "installed")]);
+  const executablePath = join(installed, "Contents/MacOS/dock");
+  await execute("/usr/bin/lipo", [executablePath, "-verify_arch", arch === "arm64" ? "arm64" : "x86_64"]);
+  app = await _electron.launch({ executablePath, args: ["--mute-audio"], env, chromiumSandbox: true });
   const main = await app.firstWindow();
   await expect(main.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
   await main.getByRole("button", { name: "New task", exact: true }).click();
   const task = main.getByRole("complementary", { name: "New task", exact: true });
-  await task.getByLabel("Title", { exact: true }).fill("Mac release upgrade proof");
-  await task.getByLabel("Notes", { exact: true }).fill("Preserve this task through the installer and database rename.");
+  const body = "Preserve this task through the installer and database rename.";
+  await task.getByRole("textbox", { name: "Title", exact: true }).fill("Mac release upgrade proof");
+  await task.getByRole("textbox", { name: "Notes", exact: true }).fill(body);
   await task.getByRole("button", { name: "Save task", exact: true }).click();
-  const before = await main.evaluate(() => window.dock.dispatch({ type: "snapshot" }));
+  await expect(main.getByText("Mac release upgrade proof", { exact: true }).first()).toBeVisible();
+  const before = await main.evaluate(() => (window.rivnote ?? window.dock).dispatch({ type: "snapshot" }));
+  assert.equal(before.system.version, previous.version);
+  assert.notEqual(before.system.version, version);
   const saved = before.items.find(item => item.title === "Mac release upgrade proof");
   assert(saved);
+  assert.equal(saved.body, body);
+  assert.equal(before.sync.pending, 1);
   const oldDescriptor = JSON.parse(readFileSync(descriptorPath, "utf8"));
-  const signature = await execute("/usr/bin/codesign", ["-dv", "--verbose=4", packagedBundle]);
-  assert(signature.stderr.includes("Signature=adhoc"));
   const sha512 = createHash("sha512").update(readFileSync(archive)).digest("base64");
   const staged = await stageMacUpdate(installed, archive, version, sha512);
+  assert.deepEqual(await verifyApp(staged.replacement), signature, "The update ZIP contains a different application.");
   const server = createServer();
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
   await new Promise(resolve => server.close(resolve));
-  helper = spawn("/bin/sh", ["-c", MAC_INSTALL_SCRIPT, "dock-update", staged.stage, installed,
+  helper = spawn("/bin/sh", ["-c", MAC_INSTALL_SCRIPT, "rivnote-update", staged.stage, installed,
     staged.replacement, String(app.process().pid), profile, "--mute-audio", `--remote-debugging-port=${port}`],
     { detached: true, stdio: ["ignore", "pipe", "ignore"], env });
   await new Promise((resolve, reject) => {
@@ -89,22 +124,29 @@ try {
   }, { timeout: 60000 }).toBe(version);
   const descriptor = JSON.parse(readFileSync(descriptorPath, "utf8"));
   const listener = await execute("/usr/sbin/lsof", ["-nP", `-iTCP:${descriptor.port}`, "-sTCP:LISTEN", "-t"]);
-  updatedPid = Number(listener.stdout.trim());
-  const files = await execute("/usr/sbin/lsof", ["-a", "-p", String(updatedPid), "-d", "txt", "-Fn"]);
-  assert(files.stdout.includes(join(installed, "Contents/MacOS/dock")));
+  const pid = Number(listener.stdout.trim());
+  assert(Number.isSafeInteger(pid) && pid > 1);
+  const files = await execute("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"]);
+  assert(files.stdout.split("\n").includes("n" + join(installed, "Contents/MacOS/Rivnote")));
+  updatedPid = pid;
   assert.equal(snapshot.system.name, "Rivnote");
   assert.equal(snapshot.items.find(item => item.id === saved.id)?.body, saved.body);
   assert.equal(snapshot.sync.pending, before.sync.pending);
   assert.equal(snapshot.system.dataPath, join(profile, "rivnote.sqlite"));
   assert.equal(existsSync(join(profile, "dock.sqlite")), false);
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  const page = browser.contexts()[0].pages().find(page => new URL(page.url()).searchParams.get("window") === "main");
-  assert(page);
-  await page.getByRole("button", { name: /^All tasks/ }).click();
+  // The local API starts before the main renderer is ready.
+  let page;
+  await expect.poll(() => {
+    page = browser.contexts().flatMap(context => context.pages())
+      .find(candidate => new URL(candidate.url()).searchParams.get("window") === "main");
+    return Boolean(page);
+  }, { timeout: 60_000 }).toBe(true);
+  await page.getByRole("button", { name: "All tasks", exact: true }).click({ timeout: 60_000 });
   await expect(page.getByText(saved.title, { exact: true })).toBeVisible();
   await page.screenshot({ path: join(root, "updated-mac.png") });
   writeFileSync(join(root, "result.json"), JSON.stringify({ arch, fromVersion: before.system.version, toVersion: version,
-    checksum: sha512, bundleId: "dev.dock.desktop", signature: "adhoc", installerReplacedAndRelaunched: true,
+    checksum: sha512, ...signature, bundleId: "dev.dock.desktop", signature: "Developer ID Application", notarized: true, installerReplacedAndRelaunched: true,
     taskAndPendingQueuePreserved: true, database: "rivnote.sqlite", helperPid: helper.pid }, null, 2));
   console.log(`PASS ${arch}: packaged Mac installer replacement/relaunch, task persistence, database path and signature verified`);
 } finally {
@@ -116,8 +158,9 @@ try {
     const listener = await execute("/usr/sbin/lsof", ["-nP", `-iTCP:${descriptor.port}`, "-sTCP:LISTEN", "-t"]).catch(() => null);
     if (listener) {
       const pid = Number(listener.stdout.trim());
+      assert(Number.isSafeInteger(pid) && pid > 1);
       const files = await execute("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "txt", "-Fn"]);
-      assert(files.stdout.includes(join(installed, "Contents/MacOS/dock")));
+      assert(files.stdout.split("\n").includes("n" + join(installed, "Contents/MacOS/Rivnote")));
       updatedPid = pid;
     }
   }
@@ -128,7 +171,5 @@ try {
       catch (error) { if (error.code === "ESRCH") return true; throw error; }
     }, { timeout: 10000 }).toBe(true);
   }
-  rmSync(join(root, "installed"), { recursive: true, force: true });
-  rmSync(profile, { recursive: true, force: true });
-  rmSync(join(root, "legacy.zip"), { force: true });
+  rmSync(run, { recursive: true, force: true });
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { localDate, type Item, type Project, type Snapshot, type Workspace } from '@dock/contracts';
+import { localDate, type Item, type Project, type Snapshot, type Workspace } from '@rivnote/contracts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,7 +9,7 @@ import { ArrowLeft, ArrowRight, Columns3, EyeOff, MessageSquare, MoreHorizontal,
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { dueLabel, Empty } from './components';
 import { errorMessage, type Dispatch } from './state';
-const columnType = 'application/x-dock-column';
+const columnType = 'application/x-rivnote-column';
 
 export function ProjectBoard({ project, items, snapshot, dispatch, onOpen, onAdd, onToggle }: { project: Project; items: Item[]; snapshot: Snapshot; dispatch: Dispatch; onOpen: (item: Item) => void; onAdd: (sectionId: string | null) => void; onToggle: (item: Item) => void; }) {
   const hidden = project.hiddenColumns ?? [];
@@ -194,9 +194,9 @@ export function ProjectBoard({ project, items, snapshot, dispatch, onOpen, onAdd
               <div className="board-card-title">
                 <Checkbox checked={item.done} aria-label={`Complete ${item.title}`} onCheckedChange={() => onToggle(item)} />
                 <Button variant="ghost" onClick={() => onOpen(item)} onKeyDown={event => moveByKey(event, item)}
-                  title="Option+arrow keys move this card">{item.title}</Button>
+                  dir="auto" title="Option+arrow keys move this card">{item.title}</Button>
               </div>
-              {item.body && <p>{item.body.slice(0, 130)}</p>}
+              {item.body && <p dir="auto">{item.body.slice(0, 130)}</p>}
               <div className="task-meta">
                 {item.scheduledAt && <span>{dueLabel(item)}</span>}
                 {item.tags.map(tag => <span className="task-label" key={tag}>@{tag}</span>)}
@@ -358,7 +358,7 @@ export function Progress({ snapshot, dispatch, renderTasks }: { snapshot: Snapsh
       {failure && <p role="alert">{failure}</p>}
     </form>
     <section>
-      <div className="group-label"><span>Completed history</span><span>{completed.length} tasks</span></div>
+      <div className="group-label"><span>Completed history</span><span>{completed.length} {completed.length === 1 ? "task" : "tasks"}</span></div>
       {completed.length ? renderTasks(completed) : <Empty title="Progress starts with one task">Completed tasks will appear here.</Empty>}
     </section>
   </div>;
@@ -382,7 +382,7 @@ export function RecentlyDeleted({ snapshot, dispatch }: { snapshot: Snapshot; di
     </div>
     <p className="muted">Restore tasks and notes deleted in the last 30 days. Permanently deleted items can’t be restored.</p>
     {snapshot.deletedItems.length ? snapshot.deletedItems.map(item => <div className="deleted-row" key={item.id}>
-      <div><strong>{item.title}</strong><small>{item.kind} · Deleted {new Date(item.deletedAt).toLocaleString()}</small></div>
+      <div><strong dir="auto">{item.title}</strong><small>{item.kind} · Deleted {new Date(item.deletedAt).toLocaleString()}</small></div>
       <Button variant="outline" size="sm" disabled={!!busy} onClick={() => run(item.id, { type: 'item.restore', id: item.id })}>
         {busy === item.id ? 'Restoring…' : 'Restore'}
       </Button>

@@ -1,4 +1,4 @@
-import type { DataCommand } from "@dock/contracts";
+import type { DataCommand } from "@rivnote/contracts";
 import { getDatabase, notifyChanged } from "./database";
 import { localChanged } from "./sync";
 

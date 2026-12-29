@@ -7,9 +7,9 @@ import { syncItemSchema } from "../../../packages/contracts/src/index.ts";
 import { startSyncFixture } from "./server.fixture.ts";
 
 test("sync preserves conflict links and their resolution while requiring an accessible original", async () => {
-  assert.ok(process.env.DOCK_TEST_ROOT);
+  assert.ok(process.env.RIVNOTE_TEST_ROOT);
   const root = mkdtempSync(
-    join(process.env.DOCK_TEST_ROOT, "conflict-worker-"),
+    join(process.env.RIVNOTE_TEST_ROOT, "conflict-worker-"),
   );
   const server = await startSyncFixture(root);
   try {
@@ -18,7 +18,7 @@ test("sync preserves conflict links and their resolution while requiring an acce
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: "conflict-test@dock.invalid",
+          email: "conflict-test@rivnote.invalid",
           password: "test-only-conflict-password",
           deviceName: "Conflict test",
         }),

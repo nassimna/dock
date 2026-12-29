@@ -3,18 +3,22 @@
 Expo54 / React Native0.81.5 mobile app using the e-commerce app's Expo Router,
 NativeWind, TanStack Query, MMKV, i18next and feature folder conventions. The
 transactional SQLite database, sync protocol, task parser, recurrence, filters,
-CSV import and color presets are shared with desktop through `@dock/core`.
+CSV import and color presets are shared with desktop through `@rivnote/core`.
 
 ## Use
 
-The production app is **Rivnote**, package `net.devexa.dock`, version0.2.0 (4).
+The production app is **Rivnote**, package `net.devexa.dock`, version 0.2.7.
 The default server is `https://rivnote-sync.najjarnassim1995.workers.dev`. Open Settings →
 Sync across devices, create an account with your email and a password of at least 12 characters,
 and save the recovery code privately. No invite or server configuration is needed. Use that same server and account in
 Rivnote desktop. Sessions are kept in Android SecureStore; local data works
 without a connection and queued edits retry while the app is active.
 
-The local database is `rivnote.sqlite`. Existing `dock.sqlite` files migrate automatically on startup, preserving saved data and pending sync edits.
+The local database is `rivnote.sqlite`. Earlier database files migrate automatically on startup, preserving saved data and pending sync edits.
+
+For password recovery, choose **Forgot password?** and use your saved code or select **Email me a code**. Paste the 64-character code, enter a new password and save the replacement recovery code. The emailed code is valid for ten minutes. Self-service recovery requires a verified address. An unverified account needs operator approval and its existing workspace.
+
+Both the owner and each member must verify their email to share projects on the updated service. Open Sync across devices → Verify email, then enter the six digits from the email. Arabic and Western digits work. Private synchronization remains available without verification. Delete account requires the current password and a second confirmation. It removes the cloud library and shared projects you own. Local copies stay on their devices. See [retention and recovery](../sync/README.md#retention-and-recovery).
 
 Tasks, notes, private project metadata and shared projects sync. Attachment
 metadata syncs, but attachment files stay on the device where they were added,
@@ -54,7 +58,7 @@ A development build is required because SQLite, MMKV, SecureStore, WebView and
 notifications use native code. Expo Go is insufficient.
 
 ```sh
-corepack pnpm --filter @dock/mobile android
+corepack pnpm --filter @rivnote/mobile android
 ```
 
 The default development package is `net.devexa.dock.dev`, separate from the
@@ -73,8 +77,8 @@ updates must use the same signing key.
 With JDK17 and the Android SDK36 / NDK27.1.12297006 available:
 
 ```sh
-DOCK_ANDROID_SIGNING_PROPERTIES=/private/path/android-signing.properties \
-  corepack pnpm --filter @dock/mobile build:apk
+RIVNOTE_ANDROID_SIGNING_PROPERTIES=/private/path/android-signing.properties \
+  corepack pnpm --filter @rivnote/mobile build:apk
 ```
 
 This generates the production native project and signs
@@ -111,7 +115,7 @@ rejected. Older copies without a recorded original can safely be kept separately
 
 ## Upgrade identity
 
-Rivnote is the new name for Dock. The Android package, signing key, database,
+The Android package, signing key, database,
 MMKV and SecureStore identities stay the same, so installing the signed update
 preserves local data and sessions. Existing custom colors and alternate palettes
 are preserved. The default River palette uses Rivnote’s violet identity in both

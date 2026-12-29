@@ -14,9 +14,9 @@ const selected = variants[variant as keyof typeof variants];
 
 const config: ExpoConfig = {
   name: selected.name,
-  slug: "dock-mobile",
+  slug: "rivnote-mobile",
   version: "0.2.7",
-  scheme: "dockmobile",
+  scheme: "rivnotemobile",
   orientation: "portrait",
   userInterfaceStyle: "automatic",
   newArchEnabled: true,

@@ -28,7 +28,16 @@ export async function startSyncFixture(directory: string, beforeAuthMigration?: 
   database.exec(readFileSync(new URL("../migrations/0002_collaboration.sql", import.meta.url), "utf8"));
   beforeAuthMigration?.(database);
   database.exec(readFileSync(new URL("../migrations/0003_better_auth.sql", import.meta.url), "utf8"));
+  database.exec(readFileSync(new URL("../migrations/0004_retention.sql", import.meta.url), "utf8"));
+  database.exec(readFileSync(new URL("../migrations/0005_verified_sharing.sql", import.meta.url), "utf8"));
+  database.exec(readFileSync(new URL("../migrations/0006_service_health.sql", import.meta.url), "utf8"));
+  database.exec(readFileSync(new URL("../migrations/0007_project_retirement.sql", import.meta.url), "utf8"));
+  database.exec(readFileSync(new URL("../migrations/0008_email_recovery.sql", import.meta.url), "utf8"));
+  const mail: { to: string; subject: string; text: string }[] = [];
   const env: SyncEnvironment = {
+    EMAIL_FROM: "notifications@rivnote.invalid",
+    ALERT_EMAIL: "operations@rivnote.invalid",
+    EMAIL: { async send(message) { mail.push(message); } },
     BETTER_AUTH_SECRET: "test-only-better-auth-secret-not-for-deployment",
     PASSWORD_PEPPER: "test-only-pepper-not-for-deployment",
     AUTH_LIMITER: { async limit() { return { success: true }; } },
@@ -47,6 +56,7 @@ export async function startSyncFixture(directory: string, beforeAuthMigration?: 
   };
   let offline = false;
   let dropNextPush = false;
+  let dropNextDeletion = false;
   const server = createServer(async (incoming, outgoing) => {
     if (offline) { outgoing.destroy(); return; }
     const chunks: Buffer[] = [];
@@ -59,6 +69,9 @@ export async function startSyncFixture(directory: string, beforeAuthMigration?: 
       ...(incoming.method === "GET" ? {} : { body: Buffer.concat(chunks).toString() }),
     });
     const response = await worker.fetch(request, env);
+    if (dropNextDeletion && incoming.url === "/account/delete" && response.ok) {
+      dropNextDeletion = false; outgoing.destroy(); return;
+    }
     if (dropNextPush && incoming.method === "POST" && incoming.url === "/sync") {
       dropNextPush = false; outgoing.destroy(); return;
     }
@@ -69,9 +82,10 @@ export async function startSyncFixture(directory: string, beforeAuthMigration?: 
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No fixture port.");
   return {
-    endpoint: `http://127.0.0.1:${address.port}`, env, database,
+    endpoint: `http://127.0.0.1:${address.port}`, env, database, mail,
     setOffline(value: boolean) { offline = value; },
     dropNextPushResponse() { dropNextPush = true; },
+    dropNextDeletionResponse() { dropNextDeletion = true; },
     async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); database.close(); },
   };
 }

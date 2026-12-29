@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
-import { DockUpdates } from "./updates.ts";
+import { RivnoteUpdates } from "./updates.ts";
 
 class FakeUpdater extends EventEmitter {
   autoDownload = true;
@@ -33,7 +33,7 @@ test("updates stay manual until requested; download errors retain the known vers
   const backend = new FakeUpdater();
   const seen: string[] = [];
   let prepared = false;
-  const updates = new DockUpdates(backend, () => seen.push(updates.state().status), async () => { prepared = true; });
+  const updates = new RivnoteUpdates(backend, () => seen.push(updates.state().status), async () => { prepared = true; });
   try {
     updates.configure(false);
     assert.equal(backend.checks, 0);
@@ -64,7 +64,7 @@ test("automatic checks repeat every six hours, stop when disabled, and downloads
   context.mock.timers.enable({ apis: ["setInterval"] });
   const backend = new FakeUpdater();
   backend.available = null;
-  const updates = new DockUpdates(backend, () => {}, async () => {});
+  const updates = new RivnoteUpdates(backend, () => {}, async () => {});
   try {
     updates.configure(true);
     await updates.check();
@@ -88,8 +88,8 @@ test("automatic checks repeat every six hours, stop when disabled, and downloads
 test("an unsaved draft blocks installation and remains retryable after saving", async () => {
   const backend = new FakeUpdater();
   let unsaved = true;
-  const updates = new DockUpdates(backend, () => {}, async () => {
-    if (unsaved) throw new Error("Save your preferences before restarting Dock.");
+  const updates = new RivnoteUpdates(backend, () => {}, async () => {
+    if (unsaved) throw new Error("Save your preferences before restarting Rivnote.");
   });
   try {
     await updates.check(); await updates.download(); await updates.install();

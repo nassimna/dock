@@ -4,29 +4,29 @@ module.exports = function withReleaseSigning(config, { enabled }) {
   return withAppBuildGradle(config, (config) => {
     if (config.modResults.language !== "groovy") {
       throw new Error(
-        "Dock release signing requires the Expo Groovy Android template.",
+        "Rivnote release signing requires the Expo Groovy Android template.",
       );
     }
     config.modResults.contents = config.modResults.contents.replace(
-      /\n\/\/ Dock release signing[\s\S]*?android\.buildTypes\.release\.signingConfig = android\.signingConfigs\.dockRelease\n/,
+      /\n\/\/ (?:Dock|Rivnote) release signing[\s\S]*?android\.buildTypes\.release\.signingConfig = android\.signingConfigs\.(?:dock|rivnote)Release\n/,
       "",
     );
     if (enabled) {
       config.modResults.contents += `
-// Dock release signing
-def dockSigningPath = System.getenv("DOCK_ANDROID_SIGNING_PROPERTIES")
-if (!dockSigningPath) {
-    throw new GradleException("Set DOCK_ANDROID_SIGNING_PROPERTIES to a private signing properties file. Dock production builds cannot use the debug key.")
+// Rivnote release signing
+def rivnoteSigningPath = System.getenv("RIVNOTE_ANDROID_SIGNING_PROPERTIES")
+if (!rivnoteSigningPath) {
+    throw new GradleException("Set RIVNOTE_ANDROID_SIGNING_PROPERTIES to a private signing properties file. Rivnote production builds cannot use the debug key.")
 }
-def dockSigning = new Properties()
-file(dockSigningPath).withInputStream { dockSigning.load(it) }
-android.signingConfigs.create("dockRelease") {
-    storeFile file(dockSigning.getProperty("storeFile"))
-    storePassword dockSigning.getProperty("storePassword")
-    keyAlias dockSigning.getProperty("keyAlias")
-    keyPassword dockSigning.getProperty("keyPassword")
+def rivnoteSigning = new Properties()
+file(rivnoteSigningPath).withInputStream { rivnoteSigning.load(it) }
+android.signingConfigs.create("rivnoteRelease") {
+    storeFile file(rivnoteSigning.getProperty("storeFile"))
+    storePassword rivnoteSigning.getProperty("storePassword")
+    keyAlias rivnoteSigning.getProperty("keyAlias")
+    keyPassword rivnoteSigning.getProperty("keyPassword")
 }
-android.buildTypes.release.signingConfig = android.signingConfigs.dockRelease
+android.buildTypes.release.signingConfig = android.signingConfigs.rivnoteRelease
 `;
     }
     return config;

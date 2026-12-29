@@ -1,5 +1,7 @@
 import {
   itemSchema,
+  purgedAt,
+  trashRetentionMs,
   syncEndpointSchema,
   itemInputSchema,
   conflictMergeSchema,
@@ -19,7 +21,7 @@ import {
   type SyncRecord,
   type SyncItem,
   type UndoState,
-} from "@dock/contracts";
+} from "@rivnote/contracts";
 import {
   schema,
   syncSchema,
@@ -57,7 +59,7 @@ type UndoEntry = {
 };
 type UndoReceipt = NonNullable<UndoState> & { entries: UndoEntry[] };
 
-export class DockDatabase {
+export class RivnoteDatabase {
   private readonly db: SqliteConnection;
   private readonly runtime: DatabaseRuntime;
   private undoReceipt: UndoReceipt | null = null;
@@ -80,6 +82,15 @@ export class DockDatabase {
       if (Number(version) < 4) this.db.exec(tasksSchema);
       if (Number(version) < 5) this.db.exec(taskIndexesSchema);
       if (Number(version) < 6) this.db.exec(conflictLinksSchema);
+      this.db.exec("CREATE INDEX IF NOT EXISTS items_trash ON items(deleted_at) WHERE deleted_at IS NOT NULL");
+      this.db.exec(`CREATE TRIGGER IF NOT EXISTS clear_purged_conflict AFTER UPDATE OF deleted_at ON items
+        WHEN NEW.deleted_at = '1970-01-01T00:00:00.000Z' BEGIN DELETE FROM sync_conflicts WHERE item_id = NEW.id; END`);
+      if (!this.db.prepare("SELECT 1 FROM sync_meta WHERE key = 'retention_v1'").get()) {
+        const previous = this.db.prepare("SELECT id FROM items WHERE deleted_at = ?").all(purgedAt);
+        this.db.exec("INSERT INTO sync_meta(key, value) VALUES('applying_remote', '1')");
+        this.purgeItems(previous.map(row => String(row.id)), new Date());
+        this.db.exec("DELETE FROM sync_meta WHERE key = 'applying_remote'; INSERT INTO sync_meta(key,value) VALUES('retention_v1','1')");
+      }
       if (
         !this.db
           .prepare("SELECT 1 FROM settings WHERE key = 'spaces_folded'")
@@ -170,6 +181,23 @@ export class DockDatabase {
       : item;
   }
 
+  private purgeItems(ids: string[], now: Date): void {
+    if (!ids.length) return;
+    this.db.prepare(`UPDATE items SET title = 'Deleted item', body = '', tags = '[]', note_style = '{}',
+      linked_note_id = NULL, recurrence_source_id = NULL, scheduled_at = NULL, recurrence = 'none',
+      space = 'Inbox', done = 0, priority = 0, completed_at = NULL, notified_at = NULL,
+      task_properties = json_object('projectId', json_extract(task_properties, '$.projectId')),
+      deleted_at = ?, updated_at = ?, revision = revision + 1
+      WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NOT NULL`)
+      .run(purgedAt, now.toISOString(), JSON.stringify(ids));
+  }
+
+  purgeExpired(now = new Date()): void {
+    const rows = this.db.prepare("SELECT id FROM items WHERE deleted_at > ? AND deleted_at < ?")
+      .all(purgedAt, new Date(now.getTime() - trashRetentionMs).toISOString());
+    this.purgeItems(rows.map(row => String(row.id)), now);
+  }
+
   snapshot(): StoreSnapshot {
     const hidden = new Set(this.hiddenProjectIds());
     const rows = this.db
@@ -193,7 +221,7 @@ export class DockDatabase {
         .prepare(
           "SELECT * FROM items WHERE deleted_at >= ? ORDER BY deleted_at DESC",
         )
-        .all(new Date(Date.now() - 30 * 86400_000).toISOString())
+        .all(new Date(Date.now() - trashRetentionMs).toISOString())
         .map((row) => ({
           ...this.item(row as Row),
           deletedAt: String(row.deleted_at),
@@ -358,7 +386,7 @@ export class DockDatabase {
     }
   }
 
-  execute(command: DataCommand, now = new Date()): StoreSnapshot {
+  execute(command: DataCommand, now = new Date(), beforeCommit?: () => void): StoreSnapshot {
     if (command.type === "snapshot") return this.snapshot();
     this.db.exec("BEGIN IMMEDIATE");
     const undoAction =
@@ -457,7 +485,8 @@ export class DockDatabase {
           throw new Error("conflictChanged");
         const { copy, original } = conflict;
         if (command.choice !== "both") {
-          if (!original) throw new Error("conflictOriginalMissing");
+          if (!original && !(conflict.originalDeleted && command.choice === "original"))
+            throw new Error("conflictOriginalMissing");
           const linked = this.db
             .prepare(
               `SELECT id FROM items WHERE deleted_at IS NULL AND
@@ -469,7 +498,7 @@ export class DockDatabase {
             command.choice === "merge"
               ? conflictMergeSchema.parse(command.merged)
               : null;
-          if (command.choice === "copy" || merged) {
+          if (original && (command.choice === "copy" || merged)) {
             const chosen = merged?.metadata === "current" ? original : copy;
             this.validateTask(chosen.task, original.id);
             if (merged) {
@@ -526,6 +555,7 @@ export class DockDatabase {
               "UPDATE items SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?",
             )
             .run(now.toISOString(), now.toISOString(), copy.id);
+          if (!original) this.purgeItems([copy.id], now);
         }
         if (command.choice === "both")
           this.db
@@ -541,18 +571,18 @@ export class DockDatabase {
           .prepare("DELETE FROM sync_conflicts WHERE item_id = ?")
           .run(copy.id);
       } else if (command.type === "item.purge") {
-        // Tombstones stay so sync can propagate the deletion; content is wiped and hidden from Recently deleted.
-        this.db
-          .prepare(
-            `WITH RECURSIVE tree(id) AS (
-          SELECT id FROM items WHERE deleted_at > '1970-01-02' AND (? IS NULL OR id = ?)
+        const rows = this.db.prepare(`WITH RECURSIVE tree(id) AS (
+          SELECT id FROM items WHERE deleted_at > ? AND (? IS NULL OR id = ?)
           UNION SELECT items.id FROM items JOIN tree ON json_extract(items.task_properties, '$.parentId') = tree.id
-        ) UPDATE items SET title = 'Deleted item', body = '', tags = '[]', linked_note_id = NULL, scheduled_at = NULL, recurrence = 'none',
-          task_properties = json_set(task_properties, '$.comments', json('[]'), '$.reminders', json('[]')),
-          deleted_at = '1970-01-01T00:00:00.000Z', updated_at = ?, revision = revision + 1
-          WHERE id IN tree AND deleted_at IS NOT NULL`,
-          )
-          .run(command.id ?? null, command.id ?? null, now.toISOString());
+        ) SELECT id FROM items WHERE id IN tree AND deleted_at > ? AND
+          (json_extract(task_properties, '$.projectId') IS NULL OR
+            json_extract(task_properties, '$.projectId') NOT IN (SELECT value FROM json_each(?)))`)
+          .all(purgedAt, command.id ?? null, command.id ?? null, purgedAt, JSON.stringify(this.hiddenProjectIds()));
+        const ids = rows.map(row => String(row.id));
+        this.purgeItems(ids, now);
+        this.db.prepare(`INSERT OR REPLACE INTO sync_meta(key, value)
+          SELECT 'purge:' || value, '1' FROM json_each(?)`).run(JSON.stringify(ids));
+        nextReceipt = null;
       } else if (command.type === "settings.save") {
         this.db
           .prepare(
@@ -738,6 +768,7 @@ export class DockDatabase {
             }
           : null;
       }
+      beforeCommit?.();
       this.db.exec("COMMIT");
       this.undoReceipt = nextReceipt;
     } catch (error) {
@@ -798,6 +829,7 @@ export class DockDatabase {
     const timestamp = now.toISOString();
     if (command.type === "item.save") {
       const input = command.item;
+      const id = input.id ?? this.runtime.randomUUID();
       const existing = input.id
         ? this.db
             .prepare("SELECT * FROM items WHERE id = ? AND deleted_at IS NULL")
@@ -895,7 +927,7 @@ export class DockDatabase {
           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
-            this.runtime.randomUUID(),
+            id,
             input.kind,
             input.title,
             input.body,
@@ -911,12 +943,22 @@ export class DockDatabase {
             timestamp,
           );
       }
+      if (command.subtaskTitle) {
+        if (input.kind !== "task") throw new Error("A subtask needs a parent task.");
+        this.executeItem({
+          type: "item.save",
+          item: itemInputSchema.parse({
+            kind: "task", title: command.subtaskTitle, space: input.space,
+            task: { parentId: id, projectId: task.projectId, sectionId: task.sectionId },
+          }),
+        }, now);
+      }
       return;
     }
     const row = this.db
       .prepare("SELECT * FROM items WHERE id = ?")
       .get(command.id);
-    if (!row || (row.deleted_at && command.type !== "item.restore"))
+    if (!row || row.deleted_at === purgedAt || (row.deleted_at && command.type !== "item.restore"))
       throw new Error("This item is no longer available.");
     if (
       this.hiddenProjectIds().includes(
@@ -940,9 +982,9 @@ export class DockDatabase {
         SELECT ? UNION SELECT json_extract(items.task_properties, '$.parentId') FROM items JOIN ancestors ON items.id = ancestors.id
           WHERE json_extract(items.task_properties, '$.parentId') IS NOT NULL
       ) UPDATE items SET deleted_at = NULL, updated_at = ?, revision = revision + 1
-        WHERE id IN ancestors AND id != ? AND deleted_at IS NOT NULL`,
+        WHERE id IN ancestors AND id != ? AND deleted_at > ?`,
         )
-        .run(command.id, timestamp, command.id);
+        .run(command.id, timestamp, command.id, purgedAt);
       this.db
         .prepare(
           `WITH RECURSIVE descendants(id) AS (
@@ -1125,7 +1167,7 @@ export class DockDatabase {
         const existing = this.db
           .prepare("SELECT deleted_at FROM items WHERE id = ?")
           .get(item.id);
-        if (existing && !existing.deleted_at) continue;
+        if (existing && (!existing.deleted_at || existing.deleted_at === purgedAt)) continue;
         if (existing) {
           this.db
             .prepare(
@@ -1197,8 +1239,9 @@ export class DockDatabase {
   }
 
   applySharedProjects(
-    projects: Project[],
+    projects: (Project & { members?: { email: string }[] })[],
     accessibleProjectIds: string[],
+    ownedProjectIds: string[] = [],
   ): void {
     const row = this.db
       .prepare("SELECT value FROM sync_meta WHERE key = 'shared_projects'")
@@ -1227,11 +1270,22 @@ export class DockDatabase {
             : null,
       })),
     });
-    this.db.exec("BEGIN IMMEDIATE");
+    this.db.exec("SAVEPOINT shared_refresh");
     try {
       this.saveWorkspace(workspace);
+      // A removed assignee must not stall an unrelated upload or its conflict copy.
+      for (const project of projects) {
+        if (!project.members) continue;
+        this.db.prepare(`UPDATE items SET task_properties = json_set(task_properties, '$.assignee', ''),
+          updated_at = ?, revision = revision + 1 WHERE id IN (SELECT item_id FROM sync_items WHERE dirty = 1)
+          AND json_extract(task_properties, '$.projectId') = ?
+          AND json_extract(task_properties, '$.assignee') <> ''
+          AND json_extract(task_properties, '$.assignee') NOT IN (SELECT value FROM json_each(?))`)
+          .run(new Date().toISOString(), project.id, JSON.stringify(project.members.map(member => member.email)));
+      }
       for (const [key, value] of [
         ["shared_projects", accessibleProjectIds],
+        ["owned_projects", ownedProjectIds],
         ["hidden_projects", hidden],
       ] as const)
         this.db
@@ -1239,6 +1293,24 @@ export class DockDatabase {
             "INSERT INTO sync_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
           )
           .run(key, JSON.stringify(value));
+      this.db.exec("RELEASE shared_refresh");
+    } catch (error) {
+      this.db.exec("ROLLBACK TO shared_refresh; RELEASE shared_refresh");
+      throw error;
+    }
+  }
+
+  retireSyncAccount(accountId: string): void {
+    const account = this.syncAccount();
+    if (!account || account.accountId !== accountId) throw new Error("The sync account changed.");
+    const row = this.db.prepare("SELECT value FROM sync_meta WHERE key = 'owned_projects'").get();
+    const ownedIds: string[] = row ? JSON.parse(String(row.value)) : [];
+    const owned = this.workspace().projects.filter(project => ownedIds.includes(project.id));
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.applySharedProjects(owned, ownedIds, ownedIds);
+      this.db.prepare("UPDATE sync_meta SET value = ? WHERE key = 'account'")
+        .run(JSON.stringify({ ...account, deleted: true }));
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -1246,7 +1318,7 @@ export class DockDatabase {
     }
   }
 
-  syncAccount(): { endpoint: string; accountId: string } | null {
+  syncAccount(): { endpoint: string; accountId: string; deleted?: boolean } | null {
     const row = this.db
       .prepare("SELECT value FROM sync_meta WHERE key = 'account'")
       .get();
@@ -1258,6 +1330,7 @@ export class DockDatabase {
   bindSyncAccount(endpoint: string, accountId: string): void {
     endpoint = syncEndpointSchema.parse(endpoint);
     const existing = this.syncAccount();
+    if (existing?.deleted) throw new Error("This library belongs to a deleted account and stays on this device.");
     if (
       existing &&
       (existing.endpoint !== endpoint || existing.accountId !== accountId)
@@ -1290,11 +1363,11 @@ export class DockDatabase {
         const source = row.original_id
           ? this.db
               .prepare(
-                "SELECT * FROM items WHERE id = ? AND (deleted_at IS NULL OR deleted_at > '1970-01-02')",
+                "SELECT * FROM items WHERE id = ?",
               )
               .get(String(row.original_id))
           : undefined;
-        const original = source ? this.item(source as Row) : null;
+        const original = source && source.deleted_at !== purgedAt ? this.item(source as Row) : null;
         if (original && hidden.has(original.task.projectId ?? "")) return [];
         return [{ copy, original, originalDeleted: !!source?.deleted_at }];
       });
@@ -1306,7 +1379,9 @@ export class DockDatabase {
         this.db
           .prepare(
             `SELECT count(*) AS count FROM sync_items JOIN items ON items.id = sync_items.item_id
-        WHERE dirty = 1 AND (json_extract(task_properties, '$.projectId') IS NULL OR json_extract(task_properties, '$.projectId') NOT IN (SELECT value FROM json_each(?)))`,
+        WHERE dirty = 1 AND NOT EXISTS (SELECT 1 FROM sync_conflicts sc JOIN items o ON o.id = sc.original_id
+          WHERE sc.item_id = items.id AND sync_items.remote_version = 0 AND o.deleted_at = '1970-01-01T00:00:00.000Z')
+        AND (json_extract(task_properties, '$.projectId') IS NULL OR json_extract(task_properties, '$.projectId') NOT IN (SELECT value FROM json_each(?)))`,
           )
           .get(JSON.stringify(this.hiddenProjectIds()))!.count,
       ),
@@ -1334,6 +1409,8 @@ export class DockDatabase {
       .prepare(
         `SELECT items.*, sync_items.remote_version, sync_items.mutation_id
       FROM items JOIN sync_items ON items.id = sync_items.item_id WHERE dirty = 1
+      AND NOT EXISTS (SELECT 1 FROM sync_conflicts sc JOIN items o ON o.id = sc.original_id
+        WHERE sc.item_id = items.id AND sync_items.remote_version = 0 AND o.deleted_at = '1970-01-01T00:00:00.000Z')
       AND (json_extract(task_properties, '$.projectId') IS NULL OR json_extract(task_properties, '$.projectId') NOT IN (SELECT value FROM json_each(?)))
       AND (json_extract(task_properties, '$.parentId') IS NULL OR EXISTS (SELECT 1 FROM sync_items AS dependency
         WHERE dependency.item_id = json_extract(items.task_properties, '$.parentId') AND dependency.remote_version > 0 AND dependency.dirty = 0))
@@ -1372,6 +1449,8 @@ export class DockDatabase {
       dirty = CASE WHEN mutation_id = ? THEN 0 ELSE dirty END WHERE item_id = ?`,
       )
       .run(version, mutation.mutationId, mutation.item.id);
+    if (mutation.item.deletedAt === purgedAt)
+      this.db.prepare("DELETE FROM sync_meta WHERE key = ?").run("purge:" + mutation.item.id);
   }
 
   applySync(records: SyncRecord[], cursor?: number): void {
@@ -1390,7 +1469,17 @@ export class DockDatabase {
           JOIN sync_items ON items.id = sync_items.item_id WHERE items.id = ?`,
           )
           .get(item.id);
-        if (local && Number(local.remote_version) >= version) continue;
+        const canonicalPurge = item.deletedAt === purgedAt && local?.deleted_at !== purgedAt;
+        if (local && (Number(local.remote_version) > version || Number(local.remote_version) === version && !canonicalPurge)) continue;
+        if (local?.deleted_at === purgedAt && local.dirty) {
+          const explicit = this.db.prepare("SELECT 1 FROM sync_meta WHERE key = ?").get("purge:" + item.id);
+          // An explicit purge survives an offline race. Automatic expiry yields to a newer restore.
+          if (item.deletedAt !== purgedAt && (explicit || item.deletedAt)) {
+            this.db.prepare("UPDATE sync_items SET remote_version = ? WHERE item_id = ?").run(version, item.id);
+            continue;
+          }
+          this.db.prepare("DELETE FROM sync_meta WHERE key = ?").run("purge:" + item.id);
+        }
         const localItem = local ? this.syncItem(local as Row) : undefined;
         if (
           local?.dirty &&
@@ -1431,8 +1520,8 @@ export class DockDatabase {
               new Date().toISOString(),
             );
           this.db
-            .prepare("INSERT INTO sync_items(item_id) VALUES(?)")
-            .run(copyId);
+            .prepare("INSERT INTO sync_items(item_id, dirty) VALUES(?, ?)")
+            .run(copyId, item.deletedAt === purgedAt ? 0 : 1);
           this.db
             .prepare(
               "INSERT INTO sync_conflicts(item_id, original_id) VALUES(?, ?)",

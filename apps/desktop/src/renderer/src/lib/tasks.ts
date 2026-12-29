@@ -1,1 +1,1 @@
-export * from "@dock/core/tasks";
+export * from "@rivnote/core/tasks";

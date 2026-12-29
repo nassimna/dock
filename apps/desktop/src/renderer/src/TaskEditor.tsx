@@ -7,13 +7,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label';
 import { DateTimePicker } from '@/components/ui/date-time-picker';
 import { useEffect, useRef, useState } from 'react';
-import { Bell, CalendarDays, ChevronDown, FileText, Flag, Folder, ListChecks, MessageSquare, Paperclip, Plus, SlidersHorizontal, Tag, Trash2, X } from 'lucide-react';
-import { dateTimeInput, taskPropertiesSchema, type Item, type Snapshot, type TaskProperties } from '@dock/contracts';
+import { Bell, CalendarDays, ChevronDown, Flag, Folder, ListChecks, MessageSquare, Paperclip, Plus, SlidersHorizontal, Tag, Trash2, X } from 'lucide-react';
+import { dateTimeInput, taskPropertiesSchema, type Item, type Snapshot, type TaskProperties } from '@rivnote/contracts';
 import { parseTaskText } from './lib/tasks';
 import { ActionButton, LabelPicker, RecognizedTokens } from './components';
-import { errorMessage, type Dispatch } from './state';
-export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDelete, onOpen, panel = false, onDirty, switching = false, onKeep }: {
+import { errorMessage, useLocalDraft, type Dispatch, type DraftOf } from './state';
+export function TaskEditor({ item, restored, defaults, snapshot, dispatch, onClose, onDelete, onOpen, panel = false, onDirty, switching = false, onKeep }: {
   item: Item | null;
+  restored?: DraftOf<"task">;
   defaults: Pick<Item, 'space' | 'scheduledAt' | 'priority'> & { task?: Partial<TaskProperties>; };
   snapshot: Snapshot; dispatch: Dispatch; onClose: () => void; onDelete: (item: Item) => void;
   onOpen?: (item: Item) => void;
@@ -25,22 +26,32 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
   onKeep?: () => void;
 }) {
   const titleInput = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  const [revision, setRevision] = useState(item?.revision);
-  const [title, setTitle] = useState(item?.title ?? '');
-  const [body, setBody] = useState(item?.body ?? '');
-  const [baseScheduled, setScheduled] = useState(dateTimeInput(item?.scheduledAt ?? defaults.scheduledAt));
-  const [baseRecurrence, setRecurrence] = useState<Item['recurrence']>(item?.recurrence ?? 'none');
-  const [noteId, setNoteId] = useState(item?.linkedNoteId ?? 'none');
-  const [baseTask, setTask] = useState(() => item?.task ?? taskPropertiesSchema.parse({ priority: defaults.priority ? 1 : 4, ...defaults.task }));
-  const [baseTags, setTags] = useState(item?.tags ?? []);
-  const [ignored, setIgnored] = useState<string[]>([]);
-  const [reminder, setReminder] = useState('');
-  const [childTitle, setChildTitle] = useState('');
-  const [comment, setComment] = useState('');
+  const [initial] = useState(() => ({
+    title: item?.title ?? '', body: item?.body ?? '', scheduled: dateTimeInput(item?.scheduledAt ?? defaults.scheduledAt),
+    recurrence: item?.recurrence ?? 'none', noteId: item?.linkedNoteId ?? 'none',
+    task: item?.task ?? taskPropertiesSchema.parse({ priority: defaults.priority ? 1 : 4, ...defaults.task }),
+    tags: item?.tags ?? [], label: '', reminder: '', childTitle: '', comment: '',
+  }));
+  const start = restored ?? initial;
+  const [revision, setRevision] = useState(restored?.revision ?? item?.revision);
+  const [title, setTitle] = useState(start.title);
+  const [body, setBody] = useState(start.body);
+  const [baseScheduled, setScheduled] = useState(start.scheduled);
+  const [baseRecurrence, setRecurrence] = useState<Item['recurrence']>(start.recurrence);
+  const [noteId, setNoteId] = useState(start.noteId);
+  const [baseTask, setTask] = useState(start.task);
+  const [baseTags, setTags] = useState(start.tags);
+  const [label, setLabel] = useState(start.label);
+  const [ignored, setIgnored] = useState<string[]>(restored?.ignored ?? []);
+  const [reminder, setReminder] = useState(start.reminder);
+  const [childTitle, setChildTitle] = useState(start.childTitle);
+  const [comment, setComment] = useState(start.comment);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [manual, setManual] = useState(new Set<string>());
+  const [manual, setManual] = useState(new Set<string>(restored?.manual));
   const savedTitle = useRef(item?.title ?? '');
   const parsed = (() => {
     if (item && title === savedTitle.current) return null;
@@ -58,7 +69,7 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
     durationMinutes: manual.has('durationMinutes') ? baseTask.durationMinutes : parsed?.task.durationMinutes ?? baseTask.durationMinutes,
     repeat: manual.has('repeat') ? baseTask.repeat : parsed?.task.repeat ?? baseTask.repeat,
   };
-  const space = item?.space ?? defaults.space;
+  const space = restored?.space ?? item?.space ?? defaults.space;
   const scheduled = manual.has('scheduled') || !parsed?.scheduledAt ? baseScheduled : dateTimeInput(parsed.scheduledAt);
   const recurrence = !manual.has('recurrence') && parsed?.recurrence !== 'none' && parsed?.recurrence ? parsed.recurrence : baseRecurrence;
   const tags = manual.has('tags') ? baseTags : [...new Set([...baseTags, ...(parsed?.tags ?? [])])];
@@ -66,10 +77,17 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
   const project = snapshot.workspace.projects.find(project => project.id === task.projectId);
   const sharedProject = snapshot.syncFeatures.projects.find(project => project.id === task.projectId);
   const children = snapshot.items.filter(child => child.task.parentId === item?.id && child.kind === 'task');
-  const draft = { title, body, scheduled: baseScheduled, recurrence: baseRecurrence, noteId, task: baseTask, tags: baseTags, reminder, childTitle, comment };
-  const savedDraft = useRef(draft);
+  const draft = { title, body, scheduled: baseScheduled, recurrence: baseRecurrence, noteId, task: baseTask, tags: baseTags, label, reminder, childTitle, comment };
+  const savedDraft = useRef(initial);
   const dirty = JSON.stringify(draft) !== JSON.stringify(savedDraft.current);
-  useEffect(() => onDirty?.(dirty), [dirty]);
+  const recovery = useLocalDraft(dirty ? {
+    ...draft, kind: 'task', itemId: item?.id ?? null, revision, space, ignored, manual: [...manual],
+  } : null, restored?.token);
+  const changedElsewhere = !!item && snapshot.items.find(current => current.id === item.id)?.revision !== revision;
+  useEffect(() => {
+    onDirty?.(dirty);
+    return () => onDirty?.(false);
+  }, [dirty]);
   function markManual(field: string) { setManual(current => new Set(current).add(field)); }
   function patch(patch: Partial<TaskProperties>) {
     setManual(current => new Set([...current, ...Object.keys(patch)]));
@@ -77,41 +95,32 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
   }
   function loadSaved(saved: Item) {
     const next = { title: saved.title, body: saved.body, scheduled: dateTimeInput(saved.scheduledAt), recurrence: saved.recurrence,
-      noteId: saved.linkedNoteId ?? 'none', task: saved.task, tags: saved.tags, reminder: '', childTitle: '', comment: '' };
+      noteId: saved.linkedNoteId ?? 'none', task: saved.task, tags: saved.tags, label: '', reminder: '', childTitle: '', comment: '' };
     setRevision(saved.revision); savedTitle.current = saved.title; setManual(new Set()); savedDraft.current = next;
     setTitle(next.title); setBody(next.body); setIgnored([]); setScheduled(next.scheduled); setRecurrence(next.recurrence);
-    setNoteId(next.noteId); setTask(next.task); setTags(next.tags); setReminder(''); setChildTitle(''); setComment('');
+    setNoteId(next.noteId); setTask(next.task); setTags(next.tags); setLabel(''); setReminder(''); setChildTitle(''); setComment('');
   }
-  async function persist(close: boolean) {
+  async function persist(close: boolean, asCopy = false) {
+    if (formRef.current && !formRef.current.checkValidity()) {
+      setConfirmClose(false);
+      onKeep?.();
+      throw new Error("Correct the highlighted field before saving.");
+    }
+    const pendingLabel = label.trim().replace(/^@/, '');
     const resolved = item && title === savedTitle.current ? null : parseTaskText(title, snapshot.workspace, new Date(), ignored);
     const comments = comment.trim() ? [...task.comments, { id: crypto.randomUUID(), body: comment.trim(), createdAt: new Date().toISOString(), attachments: [] }] : task.comments;
     const reminders = reminder ? [...new Set([...task.reminders, new Date(reminder).toISOString()])] : task.reminders;
-    let result = await dispatch({
-      type: 'item.save', item: {
-        ...(item ? { id: item.id, expectedRevision: revision } : {}),
+    const result = await dispatch({
+      type: 'item.save', subtaskTitle: childTitle.trim() || undefined, item: {
+        ...(item && !asCopy ? { id: item.id, expectedRevision: revision } : {}),
         kind: 'task', title: resolved?.title ?? title, body, space, priority: task.priority < 4,
         task: { ...task, comments, reminders },
         scheduledAt: scheduled ? new Date(scheduled).toISOString() : null,
         recurrence, linkedNoteId: noteId === 'none' ? null : noteId,
-        tags,
+        tags: pendingLabel && !tags.includes(pendingLabel) ? [...tags, pendingLabel] : tags,
       }
-    });
-    if (item) {
-      const parent = result.items.find(saved => saved.id === item.id)!;
-      loadSaved(parent);
-      if (childTitle.trim()) {
-        try {
-          result = await dispatch({ type: 'item.save', item: {
-            kind: 'task', title: childTitle, space, body: '', priority: false,
-            scheduledAt: null, recurrence: 'none', linkedNoteId: null,
-            task: taskPropertiesSchema.parse({ projectId: parent.task.projectId, sectionId: parent.task.sectionId, parentId: item.id }),
-          } });
-        } catch (error) {
-          setChildTitle(childTitle);
-          throw error;
-        }
-      }
-    }
+    }, recovery.token.current);
+    if (item && !asCopy) loadSaved(result.items.find(saved => saved.id === item.id)!);
     if (close) onClose();
     return result;
   }
@@ -124,9 +133,11 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
     else onClose();
   }
   async function run(action: () => Promise<unknown>) {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setFailure('');
-    try { await action(); } catch (error) { setFailure(errorMessage(error)); } finally { setBusy(false); }
+    try { await action(); } catch (error) { setFailure(errorMessage(error)); } finally { running.current = false; setBusy(false); }
   }
   useEffect(() => { if (panel) titleInput.current?.focus(); }, [panel]);
   useEffect(() => {
@@ -141,22 +152,33 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
     if (input) { input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`; }
   }, [title]);
   const heading = item ? 'Task details' : 'New task';
-  const form = <form onSubmit={event => { event.preventDefault(); void run(() => persist(true)); }}>
-        <div className="dialog-heading">{panel ? <><h2>{project?.name ?? heading}</h2><ActionButton type="button" aria-label="Close task details" onClick={requestClose}><X size="1rem" /></ActionButton></> : <DialogTitle>{heading}</DialogTitle>}</div>
+  const form = <form ref={formRef}
+        onInvalidCapture={event => {
+          const input = event.target as HTMLInputElement;
+          const group = input.closest("details");
+          if (group) group.open = true;
+          setFailure(input.validationMessage);
+          requestAnimationFrame(() => input.focus());
+        }}
+        onSubmit={event => { event.preventDefault(); void run(() => persist(true, changedElsewhere)); }}>
+        <div className="dialog-heading">{panel ? <><h2>{heading}</h2><ActionButton type="button" aria-label="Close task details" onClick={requestClose}><X size="1rem" /></ActionButton></> : <DialogTitle>{heading}</DialogTitle>}</div>
         <div className="dialog-body" inert={busy}>
-          <FileText className="task-page-icon" aria-hidden="true" />
+          <span className="task-page-kicker">{restored && dirty ? 'Draft restored' : 'Task'}</span>
+          {recovery.error && <p className="note-error" role="alert">{recovery.error}</p>}
+          {changedElsewhere && <p className="note-error" role="status">This task changed elsewhere. Save a copy to keep both versions.</p>}
           <Label className="field task-title-field">
             <span className="sr-only">Title</span>
             <Textarea
               ref={titleInput}
+              dir="auto"
               aria-label="Title"
               rows={1}
-              onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }}
+              onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); if (!event.repeat && !busy) event.currentTarget.form?.requestSubmit(); } }}
               value={title}
               onChange={event => setTitle(event.target.value)}
               required
               maxLength={500}
-              placeholder="Review proposal next Tue 9am p2" />
+              placeholder="Task title" />
           </Label>
           <RecognizedTokens tokens={parsed?.recognized ?? []} onKeep={token => setIgnored(current => [...current, token.toLowerCase()])} />
           <div className="fields task-primary-fields">
@@ -182,7 +204,7 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
             <Label className="field"><span className="task-property-label"><CalendarDays size="0.875rem" />Schedule</span><DateTimePicker label="Schedule" value={scheduled} onChange={value => { markManual('scheduled'); setScheduled(value); }} /></Label>
             <div className="field">
               <span className="task-property-label"><Tag size="0.875rem" />Labels</span>
-              <LabelPicker value={tags} suggestions={[...snapshot.workspace.labels, ...snapshot.items.flatMap(item => item.tags)]}
+              <LabelPicker value={tags} text={label} setText={setLabel} suggestions={[...snapshot.workspace.labels, ...snapshot.items.flatMap(item => item.tags)]}
                 onChange={next => { markManual('tags'); setTags(next); }} />
             </div>
           </div>
@@ -314,7 +336,7 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
                 aria-label={`${child.done ? 'Reopen' : 'Complete'} ${child.title}`}
                 onCheckedChange={() => void run(() => dispatch({ type: 'item.toggle', id: child.id }))} />
               <Button type="button" variant="ghost" className={child.done ? 'line-through' : ''} disabled={busy} onClick={() => void run(async () => { const result = await persist(false); onOpen?.(result.items.find(saved => saved.id === child.id)!); })}>
-                {child.title}
+                <bdi>{child.title}</bdi>
               </Button>
             </div>)}
             <div className="detail-line">
@@ -338,7 +360,7 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
             <h3><MessageSquare size="1rem" />Comments <small>{task.comments.length}</small></h3>
             {task.comments.map(comment => <article className="task-comment" key={comment.id}>
               <small>{new Date(comment.createdAt).toLocaleString()}</small>
-              <p>{comment.body}</p>
+              <p dir="auto">{comment.body}</p>
               {comment.attachments.map(file => <Button
                 type="button"
                 variant="outline"
@@ -349,7 +371,7 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
                 {file.name}
               </Button>)}
             </article>)}
-            <div className="detail-line">
+            <div className="detail-line task-comment-compose">
               <Textarea
                 aria-label="New comment"
                 rows={2}
@@ -386,7 +408,7 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
         </div>
         <div className="dialog-footer">
           {item ? <Button variant="ghost" type="button" className="danger" disabled={busy} onClick={() => onDelete(item)}>Delete task</Button> : <span />}
-          <div className="task-page-actions"><Button variant="ghost" type="button" disabled={busy} onClick={requestClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save task'}</Button></div>
+          <div className="task-page-actions"><Button variant="ghost" type="button" disabled={busy} onClick={requestClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : changedElsewhere ? 'Save as new task' : 'Save task'}</Button></div>
         </div>
       </form>;
   return <>
@@ -401,12 +423,15 @@ export function TaskEditor({ item, defaults, snapshot, dispatch, onClose, onDele
   <Dialog open={confirmClose || switching} onOpenChange={open => { if (!open) { setConfirmClose(false); onKeep?.(); } }}>
     <DialogContent className="task-close-confirm" aria-describedby="task-close-description">
       <DialogTitle>Unsaved task changes</DialogTitle>
-      <p id="task-close-description">Save your changes before {switching ? 'opening another task' : 'closing this task'}?</p>
+      <p id="task-close-description">Save your changes before {switching ? 'continuing' : 'closing this task'}?</p>
       {failure && <p className="note-error" role="alert">{failure}</p>}
       <div className="dialog-footer">
         <Button variant="ghost" disabled={busy} onClick={() => { setConfirmClose(false); onKeep?.(); }}>Keep editing</Button>
-        <Button variant="outline" disabled={busy} onClick={onClose}>Discard changes</Button>
-        <Button disabled={busy} onClick={() => void run(() => persist(true))}>{busy ? 'Saving…' : switching ? 'Save and continue' : 'Save and close'}</Button>
+        <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
+          if (recovery.token.current) await window.rivnote.discardDraft(recovery.token.current);
+          onClose();
+        })}>Discard changes</Button>
+        <Button disabled={busy} onClick={() => void run(() => persist(true, changedElsewhere))}>{busy ? 'Saving…' : changedElsewhere ? 'Save as new task' : switching ? 'Save and continue' : 'Save and close'}</Button>
       </div>
     </DialogContent>
   </Dialog>

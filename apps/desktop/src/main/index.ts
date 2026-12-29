@@ -4,6 +4,7 @@ import {
   dialog,
   globalShortcut,
   ipcMain,
+  type IpcMainInvokeEvent,
   Menu,
   nativeImage,
   Notification,
@@ -24,21 +25,29 @@ import {
   type Snapshot,
   type StoreSnapshot,
   type WindowRole,
-} from "@dock/contracts";
-import { DockDatabase, openLocalDatabase } from "./database";
+} from "@rivnote/contracts";
+import { RivnoteDatabase, openLocalDatabase, profileDirectory } from "./database";
 import { startLocalApi } from "./local-api";
 import { checkReminders } from "./reminders";
 import { LocalServices } from "./local-services";
-import { DockSync } from "./sync";
-import { DockUpdates } from "./updates";
+import { RivnoteSync } from "./sync";
+import { RivnoteUpdates } from "./updates";
 import { isAdHocMacBundle } from "./mac-update-installer";
 import { AdHocMacUpdater } from "./mac-updater";
 
 const appName = appBrand.name;
-// Preserve the OS keychain identity and existing user data across the rebrand.
-app.setName("Dock");
 const dataDirectory =
-  process.env.DOCK_DATA_DIR ?? join(app.getPath("appData"), "Dock");
+  process.env.RIVNOTE_DATA_DIR ?? process.env.DOCK_DATA_DIR ?? profileDirectory(app.getPath("appData"));
+// Electron selects its keychain identity before ready. Reuse it only for existing sessions.
+const previousSession = join(dataDirectory, "sync-session.bin");
+const currentSession = join(dataDirectory, "rivnote-session.bin");
+const sessionPath = existsSync(previousSession) ? previousSession : currentSession;
+function removeSession() {
+  for (const file of [previousSession, currentSession, `${sessionPath}.tmp`])
+    if (existsSync(file)) unlinkSync(file);
+}
+app.setName(sessionPath === previousSession ? "Dock" : appName);
+app.prependOnceListener("will-finish-launching", () => app.setName(appName));
 mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
 app.setPath("userData", dataDirectory);
 app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
@@ -48,14 +57,13 @@ const floatingPositionPath = join(dataDirectory, "floating-position.json");
 let floatingPosition: { x: number; y: number } | null = null;
 let floatingPositionTimer: ReturnType<typeof setTimeout> | undefined;
 let floatingWanted = false;
-let database: DockDatabase;
-let sync: DockSync;
-let updates: DockUpdates;
+let database: RivnoteDatabase;
+let sync: RivnoteSync;
+let updates: RivnoteUpdates;
 let localServices: LocalServices;
 let checkingReminders = false;
 const activeNotifications = new Set<Notification>();
 let syncStopped = false;
-const sessionPath = join(dataDirectory, "sync-session.bin");
 let tray: Tray | null = null;
 let quitting = false;
 let preparingQuit = false;
@@ -93,7 +101,7 @@ function snapshot(store: StoreSnapshot = database.snapshot()): Snapshot {
 
 function broadcast(state: Snapshot = snapshot()): void {
   for (const window of windows.values())
-    window.webContents.send("dock:changed", state);
+    window.webContents.send("rivnote:changed", state);
 }
 
 function validCoordinate(value: unknown): value is number {
@@ -164,7 +172,7 @@ function showWindow(window: BrowserWindow, role: WindowRole): void {
   if (process.platform === "darwin" && role !== "main") window.showInactive();
   else window.show();
   if (role !== "floating") window.focus();
-  if (role === "capture") window.webContents.send("dock:capture");
+  if (role === "capture") window.webContents.send("rivnote:capture");
 }
 
 async function openWindow(role: WindowRole, announce = true): Promise<BrowserWindow> {
@@ -181,7 +189,7 @@ async function openWindow(role: WindowRole, announce = true): Promise<BrowserWin
     role === "main"
       ? { width: Math.min(1160, workArea.width), height: Math.min(780, workArea.height), minWidth: Math.min(780, workArea.width), minHeight: Math.min(560, workArea.height) }
       : role === "capture"
-        ? { width: 420, height: 224, minWidth: 380, minHeight: 180 }
+        ? { width: Math.min(510, workArea.width), height: 224, minWidth: 380, minHeight: 180 }
         : role === "floating"
           ? { width: style.size + 16, height: style.size + 16 + (style.showHandle ? 18 : 0),
               x: floatingPosition?.x ?? workArea.x + workArea.width - style.size - 40,
@@ -241,7 +249,7 @@ async function openWindow(role: WindowRole, announce = true): Promise<BrowserWin
     window.webContents.on("context-menu", () => Menu.buildFromTemplate([
       { label: "Show tasks", click: () => void openWindow("mini") },
       { label: "Quick capture", click: () => void openWindow("capture") },
-      { label: "Customize icon…", click: async () => { const main = await openWindow("main"); main.webContents.send("dock:navigate", "settings"); } },
+      { label: "Customize icon…", click: async () => { const main = await openWindow("main"); main.webContents.send("rivnote:navigate", "settings"); } },
       { label: "Reset icon position", click: () => void dispatch({ type: "window", action: "floating-reset" }) },
       { label: `Open ${appName}`, click: () => void openWindow("main") },
       { type: "separator" },
@@ -260,6 +268,16 @@ async function openWindow(role: WindowRole, announce = true): Promise<BrowserWin
     return { action: "deny" };
   });
   window.webContents.on("will-navigate", (event) => event.preventDefault());
+  let lastRecovery = 0;
+  window.webContents.on("render-process-gone", (_event, details) => {
+    if (quitting || preparingQuit || window.isDestroyed() || details.reason === "clean-exit") return;
+    if (Date.now() - lastRecovery < 10_000) {
+      dialog.showErrorBox("Rivnote could not reload", "Reopen Rivnote to recover your local drafts.");
+      return;
+    }
+    lastRecovery = Date.now();
+    window.webContents.reload();
+  });
   window.on("close", (event) => {
     if (quitting) return;
     if (role === "mini" && windows.has("floating")) {
@@ -319,7 +337,7 @@ function showNotification(title: string, body: string, taskId?: string): Promise
     const timeout = setTimeout(() => finish(false, "The operating system did not confirm displaying the notification. Check Rivnote’s notification permissions."), 10_000);
     notification.on("click", async () => {
       const main = await openWindow("main");
-      if (taskId) main.webContents.send("dock:open-task", taskId);
+      if (taskId) main.webContents.send("rivnote:open-task", taskId);
     });
     notification.on("action", (_event, index) => {
       if (!taskId) return;
@@ -341,6 +359,7 @@ async function tick(): Promise<void> {
   if (checkingReminders || quitting) return;
   checkingReminders = true;
   try {
+    database.purgeExpired();
     const backupChanged = localServices.ensureDailyBackup();
     const remindersChanged = await checkReminders(database, item => showNotification(`${appName} reminder`, item.title, item.id), new Date(), localServices.reminders);
     if (!quitting && (backupChanged || remindersChanged)) broadcast();
@@ -351,9 +370,17 @@ async function tick(): Promise<void> {
   }
 }
 
+function sourceWindow(event: IpcMainInvokeEvent) {
+  const source = [...windows].find(([, window]) => window.webContents === event.sender);
+  if (!source || event.senderFrame !== event.sender.mainFrame)
+    throw new Error("Unknown command sender.");
+  return source;
+}
+
 async function dispatch(
   command: Command,
   sender?: BrowserWindow,
+  beforeCommit?: () => void,
 ): Promise<Snapshot> {
   let store: StoreSnapshot | undefined;
   if (command.type === "backup.create" || command.type === "backup.restore" || command.type === "backup.import" ||
@@ -416,10 +443,15 @@ async function dispatch(
     }
   } else if (command.type === "sync.now") {
     await sync.sync();
-  } else if (command.type === "sync.disconnect") {
-    if (existsSync(sessionPath)) unlinkSync(sessionPath);
-    await sync.disconnect();
-  } else if (command.type === "sync.recovery.create" || command.type === "sync.devices" ||
+  } else if (command.type === "sync.disconnect" || command.type === "sync.account.delete") {
+    if (!sender) throw new Error("Account actions require the desktop UI.");
+    if (command.type === "sync.account.delete") await sync.feature(command);
+    else {
+      await sync.disconnect();
+      removeSession();
+    }
+  } else if (command.type === "sync.email.send" || command.type === "sync.email.verify" || command.type === "sync.recovery.email" ||
+      command.type === "sync.recovery.create" || command.type === "sync.devices" ||
       command.type === "sync.device.revoke" || command.type === "sync.project.share" ||
       command.type === "sync.project.invite" || command.type === "sync.project.remove") {
     if (!sender) throw new Error("Account actions require the desktop UI.");
@@ -432,11 +464,13 @@ async function dispatch(
       window.setPosition(area.x + area.width - width - 24, area.y + area.height - height - 24);
     } else if (["main", "capture", "mini", "floating"].includes(command.action)) {
       const window = await openWindow(command.action as WindowRole, false);
-      if (command.action === "main" && command.view) window.webContents.send("dock:navigate", command.view);
+      if (command.action === "main" && command.view) window.webContents.send("rivnote:navigate", command.view);
+    } else if (command.action === "show-database") {
+      shell.showItemInFolder(join(dataDirectory, appBrand.databaseFilename));
     } else if (command.action === "export") {
       const result = await dialog.showSaveDialog({
         title: "Export Rivnote data",
-        defaultPath: "dock-backup.json",
+        defaultPath: "rivnote-backup.json",
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
       if (!result.canceled && result.filePath)
@@ -511,8 +545,9 @@ async function dispatch(
     if (previous.automaticUpdates !== command.settings.automaticUpdates)
       updates.configure(command.settings.automaticUpdates);
   } else {
-    store = database.execute(command);
-    if (command.type.startsWith("item.") || command.type === "sync.resolve") sync.localChanged(false);
+    store = database.execute(command, new Date(), beforeCommit);
+    if (command.type.startsWith("item.") || command.type === "sync.resolve" ||
+        command.type === "workspace.save" || command.type === "template.apply") sync.localChanged(false);
   }
   const state = snapshot(store);
   if (command.type !== "snapshot") broadcast(state);
@@ -536,42 +571,43 @@ if (!app.requestSingleInstanceLock()) {
         } catch (error) { console.error("Rivnote could not read the floating icon position:", error); }
       }
       localServices = new LocalServices(directory, database);
-      sync = new DockSync(database, broadcast);
+      sync = new RivnoteSync(database, broadcast, removeSession);
       const supported = app.isPackaged && (process.platform !== "linux" || !!process.env.APPIMAGE);
       const bundle = resolve(process.resourcesPath, "../..");
       const backend = !supported ? null : process.platform === "darwin" && isAdHocMacBundle(bundle)
         ? new AdHocMacUpdater(bundle) : electronUpdater.autoUpdater;
-      updates = new DockUpdates(backend, () => {
+      updates = new RivnoteUpdates(backend, () => {
         if (updates.state().status === "error") quitting = false;
         broadcast();
       }, async () => {
-        await Promise.all([...windows.values()].map(window => window.webContents.executeJavaScript("window.dock.prepareUpdate()")));
+        await Promise.all([...windows.values()].map(window => window.webContents.executeJavaScript("window.rivnote.prepareUpdate()")));
         quitting = true;
       });
-      if (existsSync(sessionPath)) {
+      if (database.syncAccount()?.deleted) removeSession();
+      else if (existsSync(sessionPath)) {
         try {
           sync.restore(syncCredentialsSchema.parse(JSON.parse(safeStorage.decryptString(readFileSync(sessionPath)))));
         } catch {
           sync.restoreFailed();
         }
       }
-      ipcMain.handle("dock:capture-visibility", async (event, visible: unknown) => {
-        const sender = [...windows.values()].find(window => window.webContents === event.sender);
-        if (!sender || event.senderFrame !== sender.webContents.mainFrame)
-          throw new Error("Unknown command sender.");
+      ipcMain.handle("rivnote:capture-visibility", async (event, visible: unknown) => {
+        sourceWindow(event);
         if (typeof visible !== "boolean") throw new Error("Choose whether to show or hide quick capture.");
         if (visible) await openWindow("capture");
         else windows.get("capture")?.hide();
       });
-      ipcMain.handle("dock:command", async (event, input: unknown) => {
-        const sender = [...windows.values()].find(
-          (window) => window.webContents === event.sender,
-        );
-        if (!sender || event.senderFrame !== sender.webContents.mainFrame)
-          throw new Error("Unknown command sender.");
-        return dispatch(parseCommand(input), sender);
+      ipcMain.handle("rivnote:drafts", event => database.readDrafts(sourceWindow(event)[0]));
+      ipcMain.handle("rivnote:draft-write", (event, draft) => database.writeDraft(sourceWindow(event)[0], draft));
+      ipcMain.handle("rivnote:draft-discard", (event, token) => database.discardDraft(sourceWindow(event)[0], token));
+      ipcMain.handle("rivnote:command", async (event, input: unknown, token?: string) => {
+        const [role, sender] = sourceWindow(event);
+        const command = parseCommand(input);
+        // Commit the saved item and remove only the exact draft it replaced in the same transaction.
+        return dispatch(command, sender, command.type === "item.save" && token
+          ? () => database.discardDraft(role, token) : undefined);
       });
-      ipcMain.on("dock:move-floating", (event, x: unknown, y: unknown) => {
+      ipcMain.on("rivnote:move-floating", (event, x: unknown, y: unknown) => {
         const window = windows.get("floating");
         if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
             !validCoordinate(x) || !validCoordinate(y) || process.platform !== "linux" && !window.isMovable()) return;
@@ -619,6 +655,8 @@ if (!app.requestSingleInstanceLock()) {
       void tick();
     })
     .catch((error) => {
+      // Quitting during first paint cancels the pending renderer load.
+      if (quitting) return;
       dialog.showErrorBox(
         "Rivnote could not start",
         error instanceof Error ? error.message : String(error),
@@ -634,8 +672,8 @@ if (!app.requestSingleInstanceLock()) {
       event.preventDefault();
       if (preparingQuit) return;
       preparingQuit = true;
-      void Promise.all([...windows.values()].filter(window => !window.webContents.isLoadingMainFrame())
-        .map(window => window.webContents.executeJavaScript("window.dock?.prepareUpdate(true)")))
+      void Promise.all([...windows.values()].filter(window => !window.webContents.isLoadingMainFrame() && !window.webContents.isCrashed())
+        .map(window => window.webContents.executeJavaScript("window.rivnote?.prepareUpdate(true)")))
         .then(() => { quitting = true; app.quit(); })
         .catch(error => {
           preparingQuit = false;

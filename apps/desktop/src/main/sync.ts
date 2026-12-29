@@ -1,11 +1,11 @@
 import { hostname } from "node:os";
-import { DockSync as CoreDockSync } from "@dock/core/sync";
-import type { DockDatabase } from "./database.ts";
+import { RivnoteSync as CoreRivnoteSync } from "@rivnote/core/sync";
+import type { RivnoteDatabase } from "./database.ts";
 
-export type { SyncAuthCommand } from "@dock/core/sync";
+export type { SyncAuthCommand } from "@rivnote/core/sync";
 
-export class DockSync extends CoreDockSync {
-  constructor(database: DockDatabase, changed: () => void) {
-    super(database, changed, hostname());
+export class RivnoteSync extends CoreRivnoteSync {
+  constructor(database: RivnoteDatabase, changed: () => void, onAccountDeleted?: () => void) {
+    super(database, changed, hostname(), fetch, onAccountDeleted);
   }
 }
